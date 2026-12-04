@@ -161,7 +161,8 @@ final class AssetsAndLibraryTests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let client = StubClient([.response(FeedResponse(status: 200, data: Data([9, 9])))])
-        let assets = FeedAssets(client: client, thumbnails: FileCache(directory: dir))
+        let assets = FeedAssets(client: client, thumbnails: FileCache(directory: dir),
+                            files: FullFileCache(directory: dir.appendingPathComponent("full")))
         let base = try XCTUnwrap(URL(string: "https://feed.example/"))
         let first = try await assets.thumbnail(base: base, path: "thumbs/a-r1.jpg")
         let second = try await assets.thumbnail(base: base, path: "thumbs/a-r1.jpg")

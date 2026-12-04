@@ -1,0 +1,106 @@
+import XCTest
+@testable import AnimationViewerKit
+
+final class FullFileCacheTests: XCTestCase {
+    private final class Clock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var seconds: Double = 1_000
+        func tick() -> Date {
+            lock.lock(); defer { lock.unlock() }
+            seconds += 10
+            return Date(timeIntervalSince1970: seconds)
+        }
+    }
+
+    private func makeCache() -> (FullFileCache, URL) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let clock = Clock()
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        return (FullFileCache(directory: dir, now: { clock.tick() }), dir)
+    }
+
+    private func bytes(_ count: Int) -> Data { Data(repeating: 7, count: count) }
+
+    func testStoresAndFindsByFeedPath() throws {
+        let (cache, _) = makeCache()
+        XCTAssertNil(cache.url(forKey: "catalogue/a.png"))
+        XCTAssertFalse(cache.contains("catalogue/a.png"))
+        let url = try cache.store(bytes(10), forKey: "catalogue/a.png")
+        XCTAssertEqual(try Data(contentsOf: url).count, 10)
+        XCTAssertEqual(cache.url(forKey: "catalogue/a.png"), url)
+        XCTAssertEqual(cache.keys(), ["catalogue/a.png"])
+        XCTAssertEqual(cache.totalBytes(), 10)
+    }
+
+    func testEvictsLeastRecentlyUsedFirst() throws {
+        let (cache, _) = makeCache()
+        _ = try cache.store(bytes(10), forKey: "a")
+        _ = try cache.store(bytes(10), forKey: "b")
+        _ = try cache.store(bytes(10), forKey: "c")
+        _ = cache.url(forKey: "a")  // a is now the most recently used
+        XCTAssertEqual(cache.evict(toLimit: 20), 1)
+        XCTAssertEqual(cache.keys(), ["a", "c"], "b was the least recently used")
+        XCTAssertEqual(cache.evict(toLimit: 20), 0)
+    }
+
+    func testTheFileJustOpenedIsNeverEvicted() throws {
+        let (cache, _) = makeCache()
+        _ = try cache.store(bytes(50), forKey: "old")
+        _ = try cache.store(bytes(50), forKey: "new")
+        _ = cache.url(forKey: "old")
+        cache.evict(toLimit: 10, keeping: "old")
+        XCTAssertEqual(cache.keys(), ["old"])
+    }
+
+    func testRemoveAll() throws {
+        let (cache, _) = makeCache()
+        _ = try cache.store(bytes(5), forKey: "a")
+        cache.removeAll()
+        XCTAssertEqual(cache.keys(), [])
+        XCTAssertEqual(cache.totalBytes(), 0)
+    }
+
+    func testFullFileIsDownloadedOnceThenOpensOffline() async throws {
+        let (files, dir) = makeCache()
+        let client = StubClient([.response(FeedResponse(status: 200, data: bytes(8))), .unreachable])
+        let assets = FeedAssets(client: client, thumbnails: FileCache(directory: dir.appendingPathComponent("t")),
+                                files: files)
+        let base = try XCTUnwrap(URL(string: "https://feed.example/"))
+        let first = try await assets.fullFile(base: base, path: "catalogue/a.png", limit: 100)
+        let second = try await assets.fullFile(base: base, path: "catalogue/a.png", limit: 100)
+        XCTAssertEqual(first, second)
+        XCTAssertEqual(client.requests.count, 1, "the second open needs no network")
+    }
+
+    func testAFailedDownloadSavesNothing() async throws {
+        let (files, dir) = makeCache()
+        let client = StubClient([.unreachable])
+        let assets = FeedAssets(client: client, thumbnails: FileCache(directory: dir.appendingPathComponent("t")),
+                                files: files)
+        let base = try XCTUnwrap(URL(string: "https://feed.example/"))
+        do {
+            _ = try await assets.fullFile(base: base, path: "catalogue/a.png", limit: 100)
+            XCTFail("expected a failure")
+        } catch {
+            XCTAssertTrue(error is FeedUnreachable)
+        }
+        XCTAssertEqual(files.keys(), [])
+    }
+
+    func testDownloadsTrimTheCacheToTheLimit() async throws {
+        let (files, dir) = makeCache()
+        let client = StubClient([.response(FeedResponse(status: 200, data: bytes(60))),
+                                 .response(FeedResponse(status: 200, data: bytes(60)))])
+        let assets = FeedAssets(client: client, thumbnails: FileCache(directory: dir.appendingPathComponent("t")),
+                                files: files)
+        let base = try XCTUnwrap(URL(string: "https://feed.example/"))
+        _ = try await assets.fullFile(base: base, path: "a", limit: 100)
+        _ = try await assets.fullFile(base: base, path: "b", limit: 100)
+        XCTAssertEqual(files.keys(), ["b"])
+    }
+
+    func testTheChoicesIncludeTheStandardLimit() {
+        XCTAssertTrue(CacheLimit.choices.contains(CacheLimit.standard))
+        XCTAssertEqual(CacheLimit.choices, CacheLimit.choices.sorted())
+    }
+}

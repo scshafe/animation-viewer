@@ -36,9 +36,22 @@ struct SettingsView: View {
                     }
                 }
                 Section {
-                    Button("Clear saved thumbnails and index", role: .destructive) {
+                    LabeledContent("Sheets on this phone", value: "\(model.savedPaths.count)")
+                    LabeledContent("Space used",
+                                   value: ByteCountFormatter.string(fromByteCount: model.savedBytes, countStyle: .file))
+                    Picker("Keep up to", selection: Binding(get: { model.cacheLimit }, set: { model.setCacheLimit($0) })) {
+                        ForEach(CacheLimit.choices, id: \.self) { bytes in
+                            Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)).tag(bytes)
+                        }
+                    }
+                    Button("Remove downloaded sheets", role: .destructive) { model.removeSavedFiles() }
+                    Button("Clear thumbnails and index", role: .destructive) {
                         Task { await model.clearCache() }
                     }
+                } header: {
+                    Text("Saved on this phone")
+                } footer: {
+                    Text("Sheets you open are kept so they open off the tailnet. The least recently opened go first when the limit is reached.")
                 }
             }
             .navigationTitle("Settings")
