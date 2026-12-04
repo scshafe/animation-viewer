@@ -156,6 +156,13 @@ struct ThumbnailView: View {
         }
         .aspectRatio(CGFloat(item.thumb.width) / CGFloat(max(item.thumb.height, 1)), contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(alignment: .topLeading) {
+            if model.isPinned(item) {
+                Image(systemName: "pin.fill").font(.caption2)
+                    .padding(4).background(.regularMaterial, in: Circle()).padding(4)
+                    .accessibilityLabel("Kept on this phone")
+            }
+        }
         .overlay(alignment: .topTrailing) {
             if model.isNew(item) {
                 Circle().fill(.tint).frame(width: 12, height: 12)

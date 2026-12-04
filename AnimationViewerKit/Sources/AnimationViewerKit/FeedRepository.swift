@@ -151,11 +151,14 @@ public struct FeedAssets: Sendable {
     public let client: FeedClient
     public let thumbnails: FileCache
     public let files: FullFileCache
+    /// Files the owner pinned: opened like the others, never removed to make room.
+    public let pinned: FullFileCache?
 
-    public init(client: FeedClient, thumbnails: FileCache, files: FullFileCache) {
+    public init(client: FeedClient, thumbnails: FileCache, files: FullFileCache, pinned: FullFileCache? = nil) {
         self.client = client
         self.thumbnails = thumbnails
         self.files = files
+        self.pinned = pinned
     }
 
     public func thumbnail(base: URL, path: String) async throws -> Data {
@@ -169,6 +172,7 @@ public struct FeedAssets: Sendable {
     /// the tailnet), else downloaded and saved, then the least recently used
     /// files are removed to stay within `limit` bytes.
     public func fullFile(base: URL, path: String, limit: Int64) async throws -> URL {
+        if let kept = pinned?.url(forKey: path) { return kept }
         if let saved = files.url(forKey: path) { return saved }
         let data = try await fetch(base: base, path: path)
         let url = try files.store(data, forKey: path)

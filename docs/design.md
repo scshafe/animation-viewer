@@ -1,7 +1,6 @@
 # animation-viewer: design
 
-Status: **proposal, awaiting the owner's decisions.** Nothing is built past the
-skeleton until the owner accepts this. `docs/brief.md` is the requirement; this
+Status: **accepted by the owner (2026-12-04), every decision as recommended; milestones 0 to 6 are built** (captions and iPad are not, by decision 5 and 8). `docs/brief.md` is the requirement; this
 document answers it. Every real choice is listed in [Owner decisions](#owner-decisions)
 with a recommendation; the rest of the document assumes those recommendations
 and says where a different answer would change it.

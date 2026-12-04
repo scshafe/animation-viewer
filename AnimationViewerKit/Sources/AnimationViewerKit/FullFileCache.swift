@@ -32,6 +32,29 @@ public struct FullFileCache: Sendable {
         FileManager.default.fileExists(atPath: location(for: key).path)
     }
 
+    /// Moves an existing file in as the file for a feed path (pinning and
+    /// unpinning move files between two caches).
+    public func adopt(_ source: URL, forKey key: String) throws -> URL {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let destination = location(for: key)
+        if FileManager.default.fileExists(atPath: destination.path) {
+            try FileManager.default.removeItem(at: destination)
+        }
+        try FileManager.default.moveItem(at: source, to: destination)
+        try? FileManager.default.setAttributes([.modificationDate: now()], ofItemAtPath: destination.path)
+        return destination
+    }
+
+    /// Keeps this directory out of device backups (pinned files can be fetched
+    /// again, so they have no business in a backup).
+    public func excludeFromBackup() {
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var url = directory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
+    }
+
     /// Keeps `data` as the file for a feed path and returns where it is.
     public func store(_ data: Data, forKey key: String) throws -> URL {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

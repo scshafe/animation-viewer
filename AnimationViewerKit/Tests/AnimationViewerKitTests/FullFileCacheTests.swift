@@ -103,4 +103,29 @@ final class FullFileCacheTests: XCTestCase {
         XCTAssertTrue(CacheLimit.choices.contains(CacheLimit.standard))
         XCTAssertEqual(CacheLimit.choices, CacheLimit.choices.sorted())
     }
+
+    func testAdoptMovesAFileBetweenCaches() throws {
+        let (cache, dir) = makeCache()
+        let other = FullFileCache(directory: dir.appendingPathComponent("other"))
+        let source = try cache.store(bytes(6), forKey: "catalogue/a.png")
+        let moved = try other.adopt(source, forKey: "catalogue/a.png")
+        XCTAssertEqual(try Data(contentsOf: moved), bytes(6))
+        XCTAssertFalse(cache.contains("catalogue/a.png"))
+        XCTAssertEqual(other.keys(), ["catalogue/a.png"])
+    }
+
+    func testAPinnedFileOpensAndIsNotEvicted() async throws {
+        let (files, dir) = makeCache()
+        let pinned = FullFileCache(directory: dir.appendingPathComponent("pinned"))
+        _ = try pinned.store(bytes(500), forKey: "kept")
+        let client = StubClient([.response(FeedResponse(status: 200, data: bytes(60)))])
+        let assets = FeedAssets(client: client, thumbnails: FileCache(directory: dir.appendingPathComponent("t")),
+                                files: files, pinned: pinned)
+        let base = try XCTUnwrap(URL(string: "https://feed.example/"))
+        let url = try await assets.fullFile(base: base, path: "kept", limit: 100)
+        XCTAssertEqual(try Data(contentsOf: url).count, 500)
+        XCTAssertTrue(client.requests.isEmpty, "a pinned file needs no network")
+        _ = try await assets.fullFile(base: base, path: "other", limit: 100)
+        XCTAssertEqual(pinned.keys(), ["kept"], "the limit applies to the cache, not to pinned files")
+    }
 }
