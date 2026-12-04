@@ -104,8 +104,12 @@ final class AppModel {
 
     /// The full file on this phone: saved, or downloaded now. nil if neither.
     func fullFile(for item: FeedItem) async -> URL? {
+        await fullFile(path: item.file.path)
+    }
+
+    func fullFile(path: String) async -> URL? {
         guard let base else { return nil }
-        let url = try? await assets.fullFile(base: base, path: item.file.path, limit: cacheLimit)
+        let url = try? await assets.fullFile(base: base, path: path, limit: cacheLimit)
         updateSaved()
         return url
     }

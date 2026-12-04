@@ -84,26 +84,38 @@ private final class TiledImageView: UIView {
     }
 }
 
-final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
-    private let content = UIView()
-    private let imageSize: CGSize
+/// A sheet as a view of its own pixel size: the preview underneath at once,
+/// the sharp tiles on top as they draw.
+final class SheetContentView: UIView {
+    init(sheet: LoadedSheet) {
+        super.init(frame: CGRect(x: 0, y: 0, width: sheet.full.width, height: sheet.full.height))
+        let preview = UIImageView(image: UIImage(cgImage: sheet.preview))
+        preview.frame = bounds
+        addSubview(preview)
+        addSubview(TiledImageView(image: sheet.full))
+    }
+
+    required init?(coder: NSCoder) { nil }
+}
+
+/// Zooming and panning of one content view: fit on first layout, double tap
+/// between fit and 100 % (one content pixel per screen pixel), pinch beyond.
+class ContentZoomScrollView: UIScrollView, UIScrollViewDelegate {
+    let content = UIView()
+    private let contentPixels: CGSize
     private var laidOutSize: CGSize = .zero
 
-    init(sheet: LoadedSheet) {
-        imageSize = CGSize(width: sheet.full.width, height: sheet.full.height)
+    init(contentPixels: CGSize) {
+        self.contentPixels = contentPixels
         super.init(frame: .zero)
         backgroundColor = .clear
         showsHorizontalScrollIndicator = false
         showsVerticalScrollIndicator = false
         bouncesZoom = true
         delegate = self
-        content.frame = CGRect(origin: .zero, size: imageSize)
-        let preview = UIImageView(image: UIImage(cgImage: sheet.preview))
-        preview.frame = content.bounds
-        content.addSubview(preview)
-        content.addSubview(TiledImageView(image: sheet.full))
+        content.frame = CGRect(origin: .zero, size: contentPixels)
         addSubview(content)
-        contentSize = imageSize
+        contentSize = contentPixels
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(toggleZoom(_:)))
         doubleTap.numberOfTapsRequired = 2
         addGestureRecognizer(doubleTap)
@@ -111,9 +123,12 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
 
     required init?(coder: NSCoder) { nil }
 
+    /// Called whenever what is on screen moves: scrolling, zooming, resizing.
+    func viewportChanged() {}
+
     private var fitScale: CGFloat {
-        guard imageSize.width > 0, imageSize.height > 0, bounds.width > 0, bounds.height > 0 else { return 1 }
-        return min(bounds.width / imageSize.width, bounds.height / imageSize.height)
+        guard contentPixels.width > 0, contentPixels.height > 0, bounds.width > 0, bounds.height > 0 else { return 1 }
+        return min(bounds.width / contentPixels.width, bounds.height / contentPixels.height)
     }
 
     /// One image pixel per screen pixel.
@@ -128,6 +143,7 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
             zoomScale = fitScale
         }
         centre()
+        viewportChanged()
     }
 
     private func centre() {
@@ -138,7 +154,13 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { content }
-    func scrollViewDidZoom(_ scrollView: UIScrollView) { centre() }
+
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        centre()
+        viewportChanged()
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) { viewportChanged() }
 
     @objc private func toggleZoom(_ tap: UITapGestureRecognizer) {
         if zoomScale > fitScale * 1.01 {
@@ -151,5 +173,102 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
             zoom(to: CGRect(x: point.x - width / 2, y: point.y - height / 2, width: width, height: height),
                  animated: true)
         }
+    }
+}
+
+final class ZoomScrollView: ContentZoomScrollView {
+    init(sheet: LoadedSheet) {
+        super.init(contentPixels: CGSize(width: sheet.full.width, height: sheet.full.height))
+        content.addSubview(SheetContentView(sheet: sheet))
+    }
+
+    required init?(coder: NSCoder) { nil }
+}
+
+/// Two sheets in the same place, so the same pan and zoom shows both: the
+/// older one is cut off at the wipe line, or shown whole in flip mode.
+final class CompareScrollView: ContentZoomScrollView {
+    enum Mode { case wipe, flip }
+
+    private let olderClip = UIView()
+    private let wipeMask = CALayer()
+    private let before: LoadedSheet
+    private let after: LoadedSheet
+
+    var mode: Mode = .wipe { didSet { viewportChanged() } }
+    /// Where the wipe line is, as a fraction of the screen's width.
+    var wipe: CGFloat = 0.5 { didSet { viewportChanged() } }
+    var showingBefore = true { didSet { viewportChanged() } }
+
+    init(before: LoadedSheet, after: LoadedSheet) {
+        self.before = before
+        self.after = after
+        super.init(contentPixels: CGSize(width: after.full.width, height: after.full.height))
+        content.addSubview(SheetContentView(sheet: after))
+        olderClip.frame = content.bounds
+        olderClip.clipsToBounds = true
+        let older = SheetContentView(sheet: before)
+        // Drawn at the newer one's size, even if the two differ in pixels.
+        let scale = CGFloat(after.full.width) / max(CGFloat(before.full.width), 1)
+        older.transform = CGAffineTransform(scaleX: scale, y: scale)
+        older.frame.origin = .zero
+        olderClip.addSubview(older)
+        wipeMask.backgroundColor = UIColor.black.cgColor
+        olderClip.layer.mask = wipeMask
+        content.addSubview(olderClip)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func shows(before: LoadedSheet, after: LoadedSheet) -> Bool {
+        self.before.full === before.full && self.after.full === after.full
+    }
+
+    override func viewportChanged() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        switch mode {
+        case .wipe:
+            olderClip.isHidden = false
+            let visible = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width * wipe, height: bounds.height)
+            wipeMask.frame = convert(visible, to: olderClip)
+        case .flip:
+            olderClip.isHidden = !showingBefore
+            wipeMask.frame = olderClip.bounds
+        }
+    }
+}
+
+/// Two sheets compared: shared pan and zoom, wipe or flip.
+struct CompareImages: UIViewRepresentable {
+    let before: LoadedSheet
+    let after: LoadedSheet
+    let mode: CompareScrollView.Mode
+    let wipe: CGFloat
+    let showingBefore: Bool
+
+    func makeUIView(context: Context) -> UIView {
+        let holder = UIView()
+        holder.backgroundColor = .clear
+        return holder
+    }
+
+    func updateUIView(_ holder: UIView, context: Context) {
+        var view = holder.subviews.first as? CompareScrollView
+        if let current = view, !current.shows(before: before, after: after) {
+            current.removeFromSuperview()
+            view = nil
+        }
+        if view == nil {
+            let made = CompareScrollView(before: before, after: after)
+            made.frame = holder.bounds
+            made.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            holder.addSubview(made)
+            view = made
+        }
+        view?.mode = mode
+        view?.wipe = wipe
+        view?.showingBefore = showingBefore
     }
 }

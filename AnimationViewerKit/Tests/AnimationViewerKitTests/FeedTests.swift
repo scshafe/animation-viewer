@@ -101,4 +101,16 @@ final class FeedTests: XCTestCase {
             XCTAssertNil(FeedPath.url(base: base, path: path), path)
         }
     }
+
+    func testRevisionsAreNewestFirstAndCompareOpensOnThePreviousOne() throws {
+        let index = try FeedIndex.decode(Data(sample.utf8))
+        let sheet = index.items[0]
+        XCTAssertEqual(sheet.revisions.map(\.revision), [2, 1])
+        let pair = try XCTUnwrap(sheet.defaultComparison)
+        XCTAssertEqual(pair.before.revision, 1)
+        XCTAssertEqual(pair.after.revision, 2)
+        XCTAssertEqual(pair.after.file, sheet.file)
+        XCTAssertNil(index.items[1].defaultComparison, "a first render has nothing to compare with")
+        XCTAssertEqual(index.items[1].revisions.map(\.revision), [1])
+    }
 }

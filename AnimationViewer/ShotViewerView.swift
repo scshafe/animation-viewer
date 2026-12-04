@@ -6,12 +6,15 @@ import SwiftUI
 struct ShotViewerView: View {
     let items: [FeedItem]
     @State private var selection: String
+    @State private var comparing: FeedItem?
     @Environment(\.dismiss) private var dismiss
 
     init(items: [FeedItem], startID: String) {
         self.items = items
         _selection = State(initialValue: startID)
     }
+
+    private var current: FeedItem? { items.first { $0.id == selection } }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -28,6 +31,10 @@ struct ShotViewerView: View {
                 Button("Close", systemImage: "xmark.circle.fill") { dismiss() }
                     .labelStyle(.iconOnly)
                 Spacer()
+                if let current, current.defaultComparison != nil {
+                    Button("Compare with an earlier render", systemImage: "square.split.2x1") { comparing = current }
+                        .labelStyle(.iconOnly)
+                }
             }
             .font(.title2)
             .foregroundStyle(.white)
@@ -35,6 +42,7 @@ struct ShotViewerView: View {
         }
         .preferredColorScheme(.dark)
         .statusBarHidden()
+        .fullScreenCover(item: $comparing) { CompareShotView(item: $0) }
     }
 }
 
@@ -125,12 +133,11 @@ private struct ShotPage: View {
     }
 }
 
-private struct ShotControls: View {
-    let controller: PlayerController
+struct ShotControls<Controller: PlaybackControlling>: View {
+    let controller: Controller
     let onInteraction: () -> Void
 
     var body: some View {
-        @Bindable var controller = controller
         VStack(spacing: 10) {
             HStack {
                 Text(Timecode.string(seconds: controller.currentTime, fps: controller.fps))
@@ -147,7 +154,7 @@ private struct ShotControls: View {
                     onInteraction()
                 })
             HStack(spacing: 28) {
-                Toggle(isOn: $controller.loop) { Label("Loop", systemImage: "repeat") }
+                Toggle(isOn: Binding(get: { controller.loop }, set: { controller.loop = $0 })) { Label("Loop", systemImage: "repeat") }
                     .toggleStyle(.button)
                     .labelStyle(.iconOnly)
                 StepButton(systemImage: "backward.frame.fill", label: "Previous frame",
