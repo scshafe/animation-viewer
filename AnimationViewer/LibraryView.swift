@@ -1,21 +1,33 @@
 import AnimationViewerKit
 import SwiftUI
 
-/// The sheets, grouped by subject, with the feed's state above them.
+/// Sheets and shots: two tabs of the same grid (design section 4).
 struct LibraryView: View {
+    var body: some View {
+        TabView {
+            Tab("Sheets", systemImage: "photo.on.rectangle") { LibraryTab(kind: .sheet) }
+            Tab("Shots", systemImage: "film") { LibraryTab(kind: .shot) }
+        }
+    }
+}
+
+/// One kind of item, grouped by subject, with the feed's state above it.
+struct LibraryTab: View {
     @Environment(AppModel.self) private var model
+    let kind: ItemKind
     @State private var showingSettings = false
     @State private var viewing: ViewerStart?
 
     private let columns = [GridItem(.adaptive(minimum: 110), spacing: 8)]
+    private var noun: String { kind == .sheet ? "sheets" : "shots" }
 
     var body: some View {
         NavigationStack {
-            let sheets = Library.sections(model.items, kind: .sheet)
-            let ordered = sheets.flatMap(\.items)
+            let sections = Library.sections(model.items, kind: kind)
+            let ordered = sections.flatMap(\.items)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16, pinnedViews: []) {
-                    ForEach(sheets) { section in
+                    ForEach(sections) { section in
                         Text(section.title).font(.headline).padding(.horizontal)
                         LazyVGrid(columns: columns, spacing: 8) {
                             ForEach(section.items) { item in
@@ -30,7 +42,7 @@ struct LibraryView: View {
                         }
                         .padding(.horizontal)
                     }
-                    if sheets.isEmpty { emptyState }
+                    if sections.isEmpty { emptyState }
                 }
                 .padding(.vertical)
             }
@@ -38,7 +50,7 @@ struct LibraryView: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 if let banner = model.banner { BannerView(text: banner) }
             }
-            .navigationTitle("Sheets")
+            .navigationTitle(kind == .sheet ? "Sheets" : "Shots")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Settings", systemImage: "gearshape") { showingSettings = true }
@@ -46,7 +58,11 @@ struct LibraryView: View {
             }
             .sheet(isPresented: $showingSettings) { SettingsView() }
             .fullScreenCover(item: $viewing) { start in
-                SheetViewerView(items: start.items, startID: start.id)
+                if kind == .sheet {
+                    SheetViewerView(items: start.items, startID: start.id)
+                } else {
+                    ShotViewerView(items: start.items, startID: start.id)
+                }
             }
         }
     }
@@ -59,8 +75,8 @@ struct LibraryView: View {
             ContentUnavailableView("Nothing to show", systemImage: "photo.on.rectangle",
                                    description: Text("Check that this phone is on the tailnet, then pull to refresh."))
         } else {
-            ContentUnavailableView("No sheets", systemImage: "photo.on.rectangle",
-                                   description: Text("The feed lists no sheets yet."))
+            ContentUnavailableView("No \(noun)", systemImage: "photo.on.rectangle",
+                                   description: Text("The feed lists no \(noun) yet."))
         }
     }
 }
@@ -100,6 +116,15 @@ struct ThumbnailView: View {
         }
         .aspectRatio(CGFloat(item.thumb.width) / CGFloat(max(item.thumb.height, 1)), contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(alignment: .bottomLeading) {
+            if item.kind == .shot, let clip = item.clip {
+                Label(Timecode.short(seconds: clip.duration), systemImage: "play.fill")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(4)
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
             // Out of reach: the feed isn't answering and this sheet isn't saved.
             if model.offline, !model.hasFile(item) {
