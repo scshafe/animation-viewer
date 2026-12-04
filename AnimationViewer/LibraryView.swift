@@ -100,6 +100,17 @@ struct ThumbnailView: View {
         }
         .aspectRatio(CGFloat(item.thumb.width) / CGFloat(max(item.thumb.height, 1)), contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(alignment: .bottomTrailing) {
+            // Out of reach: the feed isn't answering and this sheet isn't saved.
+            if model.offline, !model.hasFile(item) {
+                Image(systemName: "icloud.slash")
+                    .font(.caption)
+                    .padding(4)
+                    .background(.regularMaterial, in: Circle())
+                    .padding(4)
+                    .accessibilityLabel("Not available offline")
+            }
+        }
         .task(id: item.thumb.path) {
             guard let base = model.base,
                   let data = try? await model.assets.thumbnail(base: base, path: item.thumb.path) else { return }

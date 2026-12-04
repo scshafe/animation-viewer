@@ -49,21 +49,20 @@ private struct SheetPage: View {
     let item: FeedItem
     let isCurrent: Bool
     @State private var thumbnail: UIImage?
-    @State private var full: UIImage?
-    @State private var failed = false
+    @State private var sheet: LoadedSheet?
+    @State private var failure: String?
 
     var body: some View {
         ZStack {
-            if let full {
-                ZoomableImage(image: full)
+            if let sheet {
+                ZoomableImage(sheet: sheet)
             } else if let thumbnail {
                 Image(uiImage: thumbnail).resizable().scaledToFit()
             }
-            if full == nil {
-                if failed {
+            if sheet == nil {
+                if let failure {
                     VStack(spacing: 8) {
-                        Text("Couldn't load this sheet").font(.headline)
-                        Text("Check that this phone is on the tailnet.").font(.footnote)
+                        Text(failure).font(.headline).multilineTextAlignment(.center)
                         Button("Try again") { Task { await load() } }.buttonStyle(.bordered)
                     }
                     .foregroundStyle(.white)
@@ -79,19 +78,29 @@ private struct SheetPage: View {
             thumbnail = UIImage(data: data)
         }
         .task(id: isCurrent) {
-            if isCurrent, full == nil { await load() }
+            if isCurrent, sheet == nil { await load() }
         }
     }
 
     private func load() async {
-        failed = false
-        guard let base = model.base,
-              let data = try? await model.assets.fetch(base: base, path: item.file.path),
-              let image = UIImage(data: data) else {
-            if !Task.isCancelled { failed = true }
+        failure = nil
+        guard let url = await model.fullFile(for: item) else {
+            if !Task.isCancelled {
+                failure = model.hasFile(item)
+                    ? "Couldn't open this sheet"
+                    : "Not on this phone, and the feed can't be reached. Check that this phone is on the tailnet."
+            }
             return
         }
-        full = image
+        let pixels = Int(UIScreen.main.bounds.size.height * UIScreen.main.scale)
+        let decoded = await Task.detached(priority: .userInitiated) {
+            LoadedSheet.load(url: url, previewPixels: pixels)
+        }.value
+        if let decoded {
+            sheet = decoded
+        } else if !Task.isCancelled {
+            failure = "Couldn't open this sheet"
+        }
     }
 }
 

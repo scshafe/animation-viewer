@@ -145,15 +145,17 @@ public actor FeedRepository {
     }
 }
 
-/// Thumbnails and full files: from the cache when there, else from the feed.
-/// Paths in the index carry the revision, so a cached file never goes stale.
+/// Thumbnails and full files: from the phone when there, else from the feed.
+/// Paths in the index carry the revision, so a saved file never goes stale.
 public struct FeedAssets: Sendable {
     public let client: FeedClient
     public let thumbnails: FileCache
+    public let files: FullFileCache
 
-    public init(client: FeedClient, thumbnails: FileCache) {
+    public init(client: FeedClient, thumbnails: FileCache, files: FullFileCache) {
         self.client = client
         self.thumbnails = thumbnails
+        self.files = files
     }
 
     public func thumbnail(base: URL, path: String) async throws -> Data {
@@ -163,7 +165,18 @@ public struct FeedAssets: Sendable {
         return data
     }
 
-    /// A full file, straight from the feed (kept on the phone from milestone 2).
+    /// A full file on the phone: the saved copy if there is one (it opens off
+    /// the tailnet), else downloaded and saved, then the least recently used
+    /// files are removed to stay within `limit` bytes.
+    public func fullFile(base: URL, path: String, limit: Int64) async throws -> URL {
+        if let saved = files.url(forKey: path) { return saved }
+        let data = try await fetch(base: base, path: path)
+        let url = try files.store(data, forKey: path)
+        files.evict(toLimit: limit, keeping: path)
+        return url
+    }
+
+    /// The bytes of a file straight from the feed.
     public func fetch(base: URL, path: String) async throws -> Data {
         guard let url = FeedPath.url(base: base, path: path) else { throw FeedUnreachable() }
         let response = try await client.get(url, ifNoneMatch: nil)
