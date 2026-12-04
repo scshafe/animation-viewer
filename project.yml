@@ -1,0 +1,55 @@
+# The Xcode project is generated from this spec by XcodeGen (version pinned in
+# .github/workflows/ci.yml); the .xcodeproj is not committed.
+#   xcodegen generate --spec project.yml
+# It is unsigned (DEVELOPMENT_TEAM is empty). To run on an iPhone, a
+# git-ignored project.local.yml includes this file and adds your team
+# (project.local.yml.example).
+name: AnimationViewer
+options:
+  bundleIdPrefix: com.scshafe
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+packages:
+  AnimationViewerKit:
+    path: AnimationViewerKit
+targets:
+  AnimationViewer:
+    type: application
+    platform: iOS
+    sources:
+      - path: AnimationViewer
+    dependencies:
+      - package: AnimationViewerKit
+    info:
+      path: AnimationViewer/Info.plist
+      properties:
+        CFBundleDisplayName: Animations
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.scshafe.animationviewer
+        TARGETED_DEVICE_FAMILY: "1"
+        ENABLE_PREVIEWS: YES
+schemes:
+  AnimationViewer:
+    build:
+      targets:
+        AnimationViewer: all
+    run:
+      config: Debug
