@@ -8,8 +8,9 @@ The app reads a read-only feed served on a private network (a tailnet). The
 library, its feed and its media are not part of this repository: everything
 here is developed and tested against placeholder media made by a script.
 
-- Brief: [docs/brief.md](docs/brief.md). The design (`docs/design.md`) is the
-  first PR; nothing is built past this skeleton until it is accepted.
+- Brief: [docs/brief.md](docs/brief.md). Design: [docs/design.md](docs/design.md)
+  (accepted). The feed contract's tooling is in `feedtools/`; the owner's
+  steps to publish a feed are in [docs/feed-setup.md](docs/feed-setup.md).
 - Released under the [MIT licence](LICENSE).
 
 ## Build (on a Mac)

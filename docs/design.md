@@ -404,8 +404,8 @@ session's decision at that time. v1 has no such code.
 
 The library is private, so everything runs on made-up media:
 
-- `scripts/make_placeholder_feed.py` (milestone 0, stdlib only plus `ffmpeg`
-  if present) writes a feed tree under a git-ignored directory: gradient/text
+- `feedtools/make_placeholder_feed.py` (milestone 0, stdlib only plus `ffmpeg`;
+  in `feedtools/` rather than `scripts/` because `./scripts/verify` shell-checks every file in `scripts/`) writes a feed tree under a git-ignored directory: gradient/text
   PNG "sheets" at 4096 × 3072 and small ones, JPEG thumbnails, short MP4 clips of
   a moving shape with a frame counter burned in (so frame stepping and loops are
   visibly checkable), a WebVTT, an `index.json` in the exact contract with
@@ -414,15 +414,15 @@ The library is private, so everything runs on made-up media:
   The Kit tests use small checked-in JSON fixtures (index only, no media,
   invented names).
 - `./scripts/verify` (Swift-free, runs on the PC) gains: the generator runs and
-  its `index.json` is valid against the contract (a JSON Schema checked in
-  `docs/feed-schema.json`); the repository contains no media files outside an
+  its `index.json` is valid against the contract (`feedtools/check_feed.py`, the executable form of the contract; `docs/feed-schema.json`
+  is the same shape as a JSON Schema); the repository contains no media files outside an
   allow-list of small generated test assets; no hostnames or addresses.
 - CI's macOS job runs `swift test` and a simulator build. It can also serve the
   placeholder feed with a local static server and run a UI smoke test, using
   only the generated media.
 - Screenshots in the PR and README come from the placeholder feed.
 - The owner session checks the real feed against the same schema: the schema is
-  the contract, and `scripts/check_feed.py <url-or-dir>` (milestone 0) validates
+  the contract, and `feedtools/check_feed.py <url-or-dir>` (milestone 0) validates
   a real one without printing item names or paths, only counts and
   pass/fail, so its output is safe to paste anywhere.
 

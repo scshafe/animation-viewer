@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "animation-viewer feed index (version 1)",
+  "description": "docs/design.md section 2.3. feedtools/check_feed.py is the executable check (it also tests the files, sizes, ranges and fast start); this schema is the same shape for other tools. Unknown fields are allowed; unknown kinds are skipped by the app.",
+  "type": "object",
+  "required": ["version", "generated", "items"],
+  "properties": {
+    "version": { "const": 1 },
+    "generated": { "$ref": "#/$defs/time" },
+    "items": { "type": "array", "items": { "$ref": "#/$defs/item" } }
+  },
+  "$defs": {
+    "time": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$" },
+    "path": {
+      "type": "string",
+      "pattern": "^(?![A-Za-z][A-Za-z0-9+.-]*:)(?!/)(?!.*\\\\)(?!.*(^|/)\\.{0,2}(/|$)).+$",
+      "description": "Relative to the feed root; no leading slash, no empty, '.' or '..' segment."
+    },
+    "file": {
+      "type": "object",
+      "required": ["path", "type", "bytes", "width", "height"],
+      "properties": {
+        "path": { "$ref": "#/$defs/path" },
+        "type": { "type": "string" },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "thumb": {
+      "type": "object",
+      "required": ["path", "width", "height"],
+      "properties": {
+        "path": { "$ref": "#/$defs/path" },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "previous": {
+      "type": "object",
+      "required": ["revision", "created", "file", "thumb"],
+      "properties": {
+        "revision": { "type": "integer", "minimum": 1 },
+        "created": { "$ref": "#/$defs/time" },
+        "file": { "$ref": "#/$defs/file" },
+        "thumb": { "$ref": "#/$defs/thumb" }
+      }
+    },
+    "item": {
+      "type": "object",
+      "required": ["id", "kind"],
+      "properties": { "kind": { "type": "string" } },
+      "if": { "properties": { "kind": { "enum": ["sheet", "shot"] } } },
+      "then": {
+        "required": ["id", "kind", "title", "created", "revision", "file", "thumb"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "kind": { "enum": ["sheet", "shot"] },
+          "title": { "type": "string", "minLength": 1 },
+          "subject": { "type": ["string", "null"] },
+          "tags": { "type": ["array", "null"], "items": { "type": "string" } },
+          "created": { "$ref": "#/$defs/time" },
+          "revision": { "type": "integer", "minimum": 1 },
+          "file": { "$ref": "#/$defs/file" },
+          "thumb": { "$ref": "#/$defs/thumb" },
+          "clip": {
+            "type": ["object", "null"],
+            "required": ["duration"],
+            "properties": {
+              "duration": { "type": "number", "exclusiveMinimum": 0 },
+              "fps": { "type": ["number", "null"], "exclusiveMinimum": 0 }
+            }
+          },
+          "captions": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/path" }] },
+          "previous": { "type": ["array", "null"], "items": { "$ref": "#/$defs/previous" } }
+        },
+        "if": { "properties": { "kind": { "const": "shot" } } },
+        "then": { "required": ["clip"], "properties": { "clip": { "type": "object" } } }
+      }
+    }
+  }
+}
