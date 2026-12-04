@@ -105,6 +105,19 @@ public struct FeedItem: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.previous = previous
     }
 
+    /// Every revision the feed lists, newest first, the current one first.
+    public var revisions: [FeedRevision] {
+        let current = FeedRevision(revision: revision, created: created, file: file, thumb: thumb)
+        return ([current] + previous).sorted { $0.revision > $1.revision }
+    }
+
+    /// The pair Compare opens on: the revision before the current one, then the
+    /// current one. nil when the feed lists no earlier revision.
+    public var defaultComparison: (before: FeedRevision, after: FeedRevision)? {
+        let all = revisions
+        return all.count >= 2 ? (all[1], all[0]) : nil
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id, kind, title, subject, tags, created, revision, file, thumb, clip, captions, previous
     }

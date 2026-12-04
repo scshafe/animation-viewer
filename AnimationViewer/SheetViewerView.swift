@@ -7,6 +7,7 @@ struct SheetViewerView: View {
     let items: [FeedItem]
     @State private var selection: String
     @State private var showingInfo = false
+    @State private var comparing: FeedItem?
     @Environment(\.dismiss) private var dismiss
 
     init(items: [FeedItem], startID: String) {
@@ -30,6 +31,9 @@ struct SheetViewerView: View {
             HStack {
                 Button("Close", systemImage: "xmark.circle.fill") { dismiss() }
                 Spacer()
+                if let current, current.defaultComparison != nil {
+                    Button("Compare with an earlier render", systemImage: "square.split.2x1") { comparing = current }
+                }
                 Button("Info", systemImage: "info.circle") { showingInfo = true }
             }
             .labelStyle(.iconOnly)
@@ -38,6 +42,7 @@ struct SheetViewerView: View {
             .padding()
         }
         .preferredColorScheme(.dark)
+        .fullScreenCover(item: $comparing) { CompareSheetView(item: $0) }
         .sheet(isPresented: $showingInfo) {
             if let current { SheetInfoView(item: current).presentationDetents([.medium]) }
         }

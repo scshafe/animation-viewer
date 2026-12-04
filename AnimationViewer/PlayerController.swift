@@ -6,9 +6,27 @@ import Observation
 /// plays from range requests), downloads the file in the background and, when
 /// that is done, carries on from the saved copy at the same moment: looping,
 /// scrubbing and frame stepping are exact there (design 5.3 and 6).
+/// What the transport controls need from a player (one clip, or two compared).
+@MainActor
+protocol PlaybackControlling: AnyObject {
+    var isPlaying: Bool { get }
+    var currentTime: Double { get }
+    var duration: Double { get }
+    var fps: Double { get }
+    var isLocal: Bool { get }
+    var speed: Double { get }
+    var loop: Bool { get set }
+    func togglePlay()
+    func step(_ frames: Int)
+    func beginScrub()
+    func scrub(to seconds: Double)
+    func endScrub()
+    func setSpeed(_ value: Double)
+}
+
 @MainActor
 @Observable
-final class PlayerController {
+final class PlayerController: PlaybackControlling {
     let item: FeedItem
     let player = AVPlayer()
 
