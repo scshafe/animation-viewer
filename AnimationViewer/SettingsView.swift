@@ -47,6 +47,12 @@ struct SettingsView: View {
                             Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)).tag(bytes)
                         }
                     }
+                    Toggle("Fetch new items ahead of time", isOn: Binding(
+                        get: { model.prefetchNew }, set: { model.setPrefetch($0) }))
+                    LabeledContent("Pinned", value: "\(model.pinnedPaths.count) (\(ByteCountFormatter.string(fromByteCount: model.pinnedBytes, countStyle: .file)))")
+                    if !model.pinnedPaths.isEmpty {
+                        Button("Unpin all") { model.unpinAll() }
+                    }
                     Button("Remove downloaded files", role: .destructive) { model.removeSavedFiles() }
                     Button("Clear thumbnails and index", role: .destructive) {
                         Task { await model.clearCache() }
@@ -54,7 +60,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Saved on this phone")
                 } footer: {
-                    Text("Sheets and shots you open are kept so they open off the tailnet. The least recently opened go first when the limit is reached.")
+                    Text("Sheets and shots you open are kept so they open off the tailnet. The least recently opened go first when the limit is reached; pinned ones never do. Fetching ahead only happens on Wi-Fi, not on cellular, a hotspot or Low Data Mode.")
                 }
             }
             .navigationTitle("Settings")

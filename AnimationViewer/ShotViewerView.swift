@@ -4,6 +4,7 @@ import SwiftUI
 /// Full screen, black, one shot per page; swipe for the next or previous shot
 /// in the grid's order. Only the page on screen plays.
 struct ShotViewerView: View {
+    @Environment(AppModel.self) private var model
     let items: [FeedItem]
     @State private var selection: String
     @State private var comparing: FeedItem?
@@ -31,6 +32,13 @@ struct ShotViewerView: View {
                 Button("Close", systemImage: "xmark.circle.fill") { dismiss() }
                     .labelStyle(.iconOnly)
                 Spacer()
+                if let current {
+                    Button(model.isPinned(current) ? "Unpin" : "Keep on this phone",
+                           systemImage: model.isPinned(current) ? "pin.fill" : "pin") {
+                        Task { await model.togglePin(current) }
+                    }
+                    .labelStyle(.iconOnly)
+                }
                 if let current, current.defaultComparison != nil {
                     Button("Compare with an earlier render", systemImage: "square.split.2x1") { comparing = current }
                         .labelStyle(.iconOnly)
