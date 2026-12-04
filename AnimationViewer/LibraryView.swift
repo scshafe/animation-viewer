@@ -3,10 +3,14 @@ import SwiftUI
 
 /// Sheets and shots: two tabs of the same grid (design section 4).
 struct LibraryView: View {
+    @Environment(AppModel.self) private var model
+
     var body: some View {
         TabView {
             Tab("Sheets", systemImage: "photo.on.rectangle") { LibraryTab(kind: .sheet) }
+                .badge(model.newCount(.sheet))
             Tab("Shots", systemImage: "film") { LibraryTab(kind: .shot) }
+                .badge(model.newCount(.shot))
         }
     }
 }
@@ -17,18 +21,19 @@ struct LibraryTab: View {
     let kind: ItemKind
     @State private var showingSettings = false
     @State private var viewing: ViewerStart?
+    @State private var query = LibraryQuery()
 
     private let columns = [GridItem(.adaptive(minimum: 110), spacing: 8)]
     private var noun: String { kind == .sheet ? "sheets" : "shots" }
 
     var body: some View {
         NavigationStack {
-            let sections = Library.sections(model.items, kind: kind)
+            let sections = Library.sections(model.items, kind: kind, query: query, isNew: model.isNew)
             let ordered = sections.flatMap(\.items)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16, pinnedViews: []) {
                     ForEach(sections) { section in
-                        Text(section.title).font(.headline).padding(.horizontal)
+                        sectionHeader(section)
                         LazyVGrid(columns: columns, spacing: 8) {
                             ForEach(section.items) { item in
                                 Button {
@@ -47,11 +52,13 @@ struct LibraryTab: View {
                 .padding(.vertical)
             }
             .refreshable { await model.refresh() }
+            .searchable(text: $query.search, prompt: "Search \(noun)")
             .safeAreaInset(edge: .top, spacing: 0) {
                 if let banner = model.banner { BannerView(text: banner) }
             }
             .navigationTitle(kind == .sheet ? "Sheets" : "Shots")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) { filterMenu }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Settings", systemImage: "gearshape") { showingSettings = true }
                 }
@@ -67,6 +74,36 @@ struct LibraryTab: View {
         }
     }
 
+    private func sectionHeader(_ section: LibrarySection) -> some View {
+        let fresh = section.items.filter(model.isNew).count
+        return HStack {
+            Text(section.title).font(.headline)
+            if fresh > 0 {
+                Text("\(fresh) new").font(.caption.weight(.semibold)).foregroundStyle(.tint)
+            }
+        }
+        .padding(.horizontal)
+    }
+
+    private var filterMenu: some View {
+        Menu {
+            Picker("Group", selection: $query.grouping) {
+                ForEach(Grouping.allCases) { Text($0.title).tag($0) }
+            }
+            Toggle("New only", isOn: $query.onlyNew)
+            let tags = Library.tags(model.items, kind: kind)
+            if !tags.isEmpty {
+                Picker("Tag", selection: $query.tag) {
+                    Text("All tags").tag(String?.none)
+                    ForEach(tags, id: \.self) { Text($0).tag(String?.some($0)) }
+                }
+            }
+        } label: {
+            Label("Filter", systemImage: query.isFiltering
+                  ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+        }
+    }
+
     @ViewBuilder private var emptyState: some View {
         if model.base == nil {
             ContentUnavailableView("No feed yet", systemImage: "network",
@@ -74,6 +111,9 @@ struct LibraryTab: View {
         } else if model.snapshot.index == nil {
             ContentUnavailableView("Nothing to show", systemImage: "photo.on.rectangle",
                                    description: Text("Check that this phone is on the tailnet, then pull to refresh."))
+        } else if query.isFiltering {
+            ContentUnavailableView("Nothing matches", systemImage: "line.3.horizontal.decrease.circle",
+                                   description: Text("Change the search or the filter."))
         } else {
             ContentUnavailableView("No \(noun)", systemImage: "photo.on.rectangle",
                                    description: Text("The feed lists no \(noun) yet."))
@@ -116,6 +156,14 @@ struct ThumbnailView: View {
         }
         .aspectRatio(CGFloat(item.thumb.width) / CGFloat(max(item.thumb.height, 1)), contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(alignment: .topTrailing) {
+            if model.isNew(item) {
+                Circle().fill(.tint).frame(width: 12, height: 12)
+                    .overlay(Circle().stroke(.background, lineWidth: 2))
+                    .padding(6)
+                    .accessibilityLabel("New")
+            }
+        }
         .overlay(alignment: .bottomLeading) {
             if item.kind == .shot, let clip = item.clip {
                 Label(Timecode.short(seconds: clip.duration), systemImage: "play.fill")

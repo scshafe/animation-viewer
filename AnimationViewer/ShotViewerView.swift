@@ -78,6 +78,7 @@ private struct ShotPage: View {
         }
         .task(id: isCurrent) {
             if isCurrent {
+                model.markSeen(item)
                 let made = PlayerController(item: item)
                 controller = made
                 await made.start(model: model)
