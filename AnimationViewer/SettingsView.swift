@@ -36,6 +36,9 @@ struct SettingsView: View {
                     }
                 }
                 Section {
+                    Button("Mark everything as seen") { model.markAllSeen() }
+                }
+                Section {
                     LabeledContent("Files on this phone", value: "\(model.savedPaths.count)")
                     LabeledContent("Space used",
                                    value: ByteCountFormatter.string(fromByteCount: model.savedBytes, countStyle: .file))

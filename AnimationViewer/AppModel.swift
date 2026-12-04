@@ -17,10 +17,13 @@ final class AppModel {
     private(set) var savedPaths: Set<String> = []
     private(set) var savedBytes: Int64 = 0
     private(set) var cacheLimit: Int64 = CacheLimit.standard
+    /// What has been looked at (design 7.1); the badges and the "New" filter read it.
+    private(set) var seen = SeenTracker()
 
     private let repository: FeedRepository
     private let thumbnailCache: FileCache
     private let fullFiles: FullFileCache
+    private let seenStore: FileSeenStore
     let assets: FeedAssets
     private let defaults = UserDefaults.standard
 
@@ -34,6 +37,9 @@ final class AppModel {
         let full = FullFileCache(directory: root.appendingPathComponent("files", isDirectory: true))
         fullFiles = full
         assets = FeedAssets(client: client, thumbnails: thumbs, files: full)
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        seenStore = FileSeenStore(url: support.appendingPathComponent("seen.json"))
+        seen = seenStore.load()
         let savedLimit = Int64(defaults.integer(forKey: Self.limitKey))
         if savedLimit > 0 { cacheLimit = savedLimit }
         base = defaults.string(forKey: Self.addressKey).flatMap(FeedAddress.parse)
@@ -47,6 +53,7 @@ final class AppModel {
         updateSaved()
         guard let base else { return }
         snapshot = await repository.cached(base: base)
+        reconcileSeen()
         await refresh()
     }
 
@@ -55,6 +62,7 @@ final class AppModel {
         isRefreshing = true
         snapshot = await repository.refresh(base: base)
         isRefreshing = false
+        reconcileSeen()
     }
 
     /// Saves a new feed address; false if the text is not one.
@@ -64,6 +72,8 @@ final class AppModel {
             await clearCache()
             fullFiles.removeAll()
             updateSaved()
+            seen = SeenTracker()
+            seenStore.save(seen)
             base = url
             defaults.set(url.absoluteString, forKey: Self.addressKey)
             snapshot = FeedSnapshot(index: nil, asOf: nil, state: .upToDate)
@@ -98,6 +108,27 @@ final class AppModel {
         let url = try? await assets.fullFile(base: base, path: item.file.path, limit: cacheLimit)
         updateSaved()
         return url
+    }
+
+    // MARK: New
+
+    func isNew(_ item: FeedItem) -> Bool { seen.isNew(item) }
+
+    func newCount(_ kind: ItemKind) -> Int { seen.newCount(in: items, kind: kind) }
+
+    func markSeen(_ item: FeedItem) {
+        if seen.markSeen(item) { seenStore.save(seen) }
+    }
+
+    func markAllSeen() {
+        seen.markAllSeen(items)
+        seenStore.save(seen)
+    }
+
+    /// The first index ever seen is the baseline: nothing in it is new.
+    private func reconcileSeen() {
+        guard let index = snapshot.index else { return }
+        if seen.baseline(with: index.items) { seenStore.save(seen) }
     }
 
     private func updateSaved() {

@@ -78,6 +78,7 @@ private struct SheetPage: View {
             thumbnail = UIImage(data: data)
         }
         .task(id: isCurrent) {
+            if isCurrent { model.markSeen(item) }
             if isCurrent, sheet == nil { await load() }
         }
     }
