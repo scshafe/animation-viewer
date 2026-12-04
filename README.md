@@ -26,6 +26,19 @@ xcodegen generate --spec project.local.yml
 open AnimationViewer.xcodeproj
 ```
 
+## Try it with the placeholder feed (no library needed)
+
+```sh
+python3 feedtools/make_placeholder_feed.py /tmp/placeholder-feed   # needs ffmpeg
+python3 -m http.server -d /tmp/placeholder-feed 8080
+```
+
+Then, in the simulator, Settings > Feed address: `http://localhost:8080/`.
+(`http://localhost` is the only plain-http exception the app carries; the real
+feed is https.) Variants for the error states: `--variant bad-json`,
+`future-version`, `missing-file`, `slow-start`. To publish the real feed see
+[docs/feed-setup.md](docs/feed-setup.md).
+
 ## Verify (any machine)
 
 ```sh

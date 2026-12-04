@@ -1,0 +1,115 @@
+import AnimationViewerKit
+import SwiftUI
+
+/// Full screen, black, one sheet per page; swipe for the next or previous
+/// sheet in the grid's order. Only the page on screen downloads its file.
+struct SheetViewerView: View {
+    let items: [FeedItem]
+    @State private var selection: String
+    @State private var showingInfo = false
+    @Environment(\.dismiss) private var dismiss
+
+    init(items: [FeedItem], startID: String) {
+        self.items = items
+        _selection = State(initialValue: startID)
+    }
+
+    private var current: FeedItem? { items.first { $0.id == selection } }
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.black.ignoresSafeArea()
+            TabView(selection: $selection) {
+                ForEach(items) { item in
+                    SheetPage(item: item, isCurrent: item.id == selection)
+                        .tag(item.id)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .ignoresSafeArea()
+            HStack {
+                Button("Close", systemImage: "xmark.circle.fill") { dismiss() }
+                Spacer()
+                Button("Info", systemImage: "info.circle") { showingInfo = true }
+            }
+            .labelStyle(.iconOnly)
+            .font(.title2)
+            .foregroundStyle(.white)
+            .padding()
+        }
+        .preferredColorScheme(.dark)
+        .sheet(isPresented: $showingInfo) {
+            if let current { SheetInfoView(item: current).presentationDetents([.medium]) }
+        }
+    }
+}
+
+private struct SheetPage: View {
+    @Environment(AppModel.self) private var model
+    let item: FeedItem
+    let isCurrent: Bool
+    @State private var thumbnail: UIImage?
+    @State private var full: UIImage?
+    @State private var failed = false
+
+    var body: some View {
+        ZStack {
+            if let full {
+                ZoomableImage(image: full)
+            } else if let thumbnail {
+                Image(uiImage: thumbnail).resizable().scaledToFit()
+            }
+            if full == nil {
+                if failed {
+                    VStack(spacing: 8) {
+                        Text("Couldn't load this sheet").font(.headline)
+                        Text("Check that this phone is on the tailnet.").font(.footnote)
+                        Button("Try again") { Task { await load() } }.buttonStyle(.bordered)
+                    }
+                    .foregroundStyle(.white)
+                    .padding().background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+                } else {
+                    ProgressView().tint(.white)
+                }
+            }
+        }
+        .task(id: item.thumb.path) {
+            guard let base = model.base,
+                  let data = try? await model.assets.thumbnail(base: base, path: item.thumb.path) else { return }
+            thumbnail = UIImage(data: data)
+        }
+        .task(id: isCurrent) {
+            if isCurrent, full == nil { await load() }
+        }
+    }
+
+    private func load() async {
+        failed = false
+        guard let base = model.base,
+              let data = try? await model.assets.fetch(base: base, path: item.file.path),
+              let image = UIImage(data: data) else {
+            if !Task.isCancelled { failed = true }
+            return
+        }
+        full = image
+    }
+}
+
+private struct SheetInfoView: View {
+    let item: FeedItem
+
+    var body: some View {
+        NavigationStack {
+            List {
+                LabeledContent("Title", value: item.title)
+                if let subject = item.subject { LabeledContent("Subject", value: subject) }
+                LabeledContent("Added", value: item.created.formatted(date: .abbreviated, time: .shortened))
+                LabeledContent("Revision", value: "\(item.revision)")
+                LabeledContent("Pixels", value: "\(item.file.width) × \(item.file.height)")
+                LabeledContent("Size", value: ByteCountFormatter.string(fromByteCount: item.file.bytes, countStyle: .file))
+            }
+            .navigationTitle("Sheet")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
