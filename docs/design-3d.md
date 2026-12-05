@@ -42,7 +42,7 @@ a motion gets the same scrub, step, speed and loop controls as the clip player.
 | Scrub and step like the clip player | No | Expected yes (drive the scene time while paused); settled by the prototype | Unsure it can seek; settled by the prototype | Yes, it is ours |
 | Our background | No (system's) | Yes (clear view over SwiftUI) | Yes | Yes |
 | Toon shading in the app | No: the look must be entirely in the file | Yes: shader modifiers (Metal) on the materials | Yes: `CustomMaterial` surface shader | Yes |
-| Outline in the app | No (only a baked shell) | Yes: `SCNTechnique` screen pass, or a hull node | Possible, less trodden (post-process callback) | Yes |
+| Outline in the app | No (only a baked shell) | Yes: a hull node with a shader modifier (no `.metal` file), or an `SCNTechnique` screen pass (needs a `.metal` file) | Possible, less trodden (post-process callback) | Yes |
 | Needs from the file | Everything baked: unlit colours, a baked outline shell | USDZ with mesh, materials, optional skeleton and animation | Same | Whatever we parse |
 | iOS floor | 12+ | 26 here; fine | 26 here; fine | fine |
 | Risk | Low, but nothing we ask for can be done | **SceneKit is deprecated by Apple as of iOS 26** (maintenance only, still works); we keep it behind one small protocol so it can be swapped | Future-proof, but more of the camera, scrubbing and the pass are ours to build and I am least sure of it | Large |
@@ -103,9 +103,26 @@ It gives the same kind of line as the shell (silhouette only), so the two
 routes are directly comparable. Inner lines would need a second pass and are
 left for later.
 
+**A requirement to decide knowingly:** the screen pass is a Metal shader that
+SceneKit can only run from the app's compiled shader library; SceneKit gives an
+app no way to hand a technique a library built at run time. So a `.metal` file in
+the app target is needed, and with it **the Metal Toolchain becomes a build
+requirement on the owner's Mac** (`xcodebuild -downloadComponent MetalToolchain`;
+his Mac's Xcode does not have it, which stopped the first prototype build). The
+prototype therefore dropped the screen pass and tries a different app-drawn
+outline that needs no `.metal` file: **the file's own shell, with its fixed width
+replaced by a constant screen width** by a small shader modifier that SceneKit
+compiles on the device (the sidecar says the shell's width, so the app can
+subtract it). That keeps the library's shell as the only geometry, and the width
+stays the same on screen at any zoom; it cannot outline a model that has no
+shell, and I do not know yet whether SceneKit applies such a modifier after
+skinning (the prototype answers it). If the screen pass is wanted later, the
+cost is that toolchain download.
+
 **Recommendation:** support both per model and compare on the phone: the
-file's shell (one-sided) when the model has one, and the app's pass, which also
-works for a model without a shell. The prototype has both, and "none". Which is
+file's shell (one-sided) when the model has one, and the app-drawn
+constant-width version of it (no `.metal` file), with the screen pass kept as an
+option only if the owner accepts the toolchain. The prototype has both, and "none". Which is
 the default is the owner's call after he has seen them; I expect the pass to
 look steadier when zooming and the shell to look truer to the normal render.
 
@@ -210,7 +227,7 @@ shape of the index is changing, so the number changes with it.)
 - **Folder convention** for the generator (to be confirmed against what the
   library exports): `models/<name>/` is one item; the `.usdz` named like the
   folder is the rest file; `<name>_<motion>.usdz` are its motions; `poster.png`
-  or `poster.jpg` is the poster; `<name>.json` is the sidecar. Loose `.usdz` files are items of
+  or `poster.jpg` is the poster; `look.json` is the sidecar for the folder. Loose `.usdz` files are items of
   their own.
 - **Caching:** a model is fetched **whole** (USDZ is a zip and cannot start
   from a range read), with a progress bar, then kept under the same full-file
@@ -228,24 +245,18 @@ shape of the index is changing, so the number changes with it.)
   plus the existing ETag and range checks on a URL. `docs/feed-schema.json`
   gains the model definition behind `version: 3`.
 
-**The sidecar the prototype reads** (my guess, every field optional, extra
-fields ignored; the library says what it really writes and I change the reader):
-
-```json
-{
-  "materials": { "<material name>": { "light": "#e8c9a0", "shade": "#b98f6a" } },
-  "light": [-0.35, 0.55, 0.76],
-  "switch": 0.071,
-  "page": "#f2f2f7",
-  "ground": "#d9d9de",
-  "outline": { "width": 3.0, "color": "#14141a", "material": "Outline" }
-}
-```
-
-`light` is the direction towards the light in view space (x right, y up, z
-towards the viewer); `width` is in screen points for the app's pass; `material`
-is the shell's material name if it differs from the default the prototype
-looks for.
+**The sidecar (the library's real shape):** one `look.json` per folder, beside
+the models (not one per model). Top level: `style` (text), `background` and
+`ground` (`[r, g, b]`, 0 to 1), `outline_width` (the shell's width, in model
+units), `light_towards` (`[x, y, z]`), `light_dot_step` (about 0.0714), `note`
+(text), and `materials`: `{ "<material name>": { "base": [r, g, b], "shade":
+[r, g, b], "light_dot": number } }`, where `base` is the lit tone and `shade` the
+shadow tone. Still open with the library: whether the colour triples are linear
+or sRGB, and which space `light_towards` is in. The reader (in the Kit, with
+tests) ignores unknown fields, derives a shade when one is missing, and also
+still accepts my earlier guessed shape; the prototype has switches for both open
+questions (sRGB or as given; light fixed to the view or a world direction).
+The app looks for `<model>.json` first, then `look.json` in the model's folder.
 
 ## 8. The placeholder model
 
@@ -291,7 +302,7 @@ Each is its own PR, as before; "check" is what needs the owner on the phone.
    debug screen (Settings, "3D prototype") that loads one USDZ from a pasted
    URL, or the bundled placeholder, plus its sidecar if present; orbit, zoom,
    reset; play, scrub and step; switches for the outline (file shell one-sided /
-   app pass / none), the shading (as in the file / app toon) and the ground. It
+   the other side / app constant-width hull / none), the shading (as in the file / app toon) and the ground. It
    answers: does the outline hold at zoom and on thin parts, does the toon look
    right turning, can a motion be scrubbed and stepped, does SceneKit see the
    blend shapes. *Check:* install with
@@ -326,8 +337,10 @@ Each has my recommendation first. Each can be answered "agreed" or changed.
    *Alternatives:* glTF (SceneKit cannot read it; the library would convert);
    one file with all motions (not reliable to play).
 3. **Outline.** Recommend: support both and decide after the prototype: the
-   file's shell drawn one-sided by the app, and the app's own screen pass
-   (silhouette, constant width), plus "none". *Alternative:* only the file's
+   file's shell drawn one-sided by the app, and the same shell at a constant
+   screen width (no `.metal` file), plus "none". A true screen pass would make
+   the Metal Toolchain a build requirement on the Mac: **your call, only if the
+   hull is not good enough.** *Alternative:* only the file's
    shell (works with the library as it is; width shifts with zoom).
 4. **Shading.** Recommend: as the library suggests, the baked file by default,
    with the app's toon shader for models that carry a sidecar, and a Look menu to
@@ -342,8 +355,8 @@ Each has my recommendation first. Each can be answered "agreed" or changed.
    shadow.
 7. **The feed.** Recommend: contract version 3 with kind `model`, optional
    `sidecar`, `view` and `motions`, the app reading 2 and 3, a folder convention
-   (`models/<name>/`, motions as `<name>_<motion>.usdz`, `poster.png`,
-   `<name>.json` sidecar). *Alternative:* keep version 2 with the new kind (old apps would
+   (`models/<name>/`, motions as `<name>_<motion>.usdz`, `poster.png`, one
+   `look.json` for the folder). *Alternative:* keep version 2 with the new kind (old apps would
    skip it, but the shape changes, so I would rather say so).
 8. **Size and cache.** Recommend: whole-file fetch with progress, under the
    existing 2 GB cache, pinning as for clips, no automatic prefetch above 25 MB
