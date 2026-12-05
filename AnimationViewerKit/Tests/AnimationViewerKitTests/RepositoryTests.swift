@@ -35,10 +35,12 @@ final class MemoryStore: IndexStore, @unchecked Sendable {
 final class RepositoryTests: XCTestCase {
     private let base = URL(string: "https://feed.example/")!
     private let good = Data("""
-    {"version": 1, "generated": "2026-12-04T10:00:00Z", "items": [
+    {"version": 2, "generated": "2026-12-04T10:00:00Z", "items": [
       {"id": "a", "kind": "sheet", "title": "A", "created": "2026-12-03T18:20:00Z", "revision": 1,
-       "file": {"path": "catalogue/a.png", "type": "image/png", "bytes": 10, "width": 4, "height": 3},
-       "thumb": {"path": "thumbs/a-r1.jpg", "width": 4, "height": 3}}]}
+       "thumb": {"path": "thumbs/a.jpg", "width": 4, "height": 3},
+       "pages": [{"id": "p", "title": "P", "created": "2026-12-03T18:20:00Z", "revision": 1,
+                  "file": {"path": "catalogue/a/p.png", "type": "image/png", "bytes": 10, "width": 4, "height": 3},
+                  "thumb": {"path": "thumbs/p.jpg", "width": 4, "height": 3}}]}]}
     """.utf8)
 
     private func repository(_ answers: [StubClient.Answer], store: MemoryStore = MemoryStore(),
@@ -180,11 +182,7 @@ final class AssetsAndLibraryTests: XCTestCase {
     }
 
     private func item(_ id: String, _ kind: ItemKind, subject: String?, day: Int) -> FeedItem {
-        FeedItem(
-            id: id, kind: kind, title: id, subject: subject,
-            created: Date(timeIntervalSince1970: Double(day) * 86_400), revision: 1,
-            file: FeedFile(path: "f/\(id)", type: "image/png", bytes: 1, width: 1, height: 1),
-            thumb: FeedThumb(path: "t/\(id)", width: 1, height: 1))
+        TestItems.item(id, kind, subject: subject, day: day)
     }
 
     func testSectionsAreBySubjectNewestFirstWithUngroupedLast() {

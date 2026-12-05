@@ -69,7 +69,8 @@ public enum Library {
             guard item.kind == kind else { return false }
             if query.onlyNew, !isNew(item) { return false }
             if let tag = query.tag, !item.tags.contains(tag) { return false }
-            let text = ([item.title, item.subject ?? ""] + item.tags).joined(separator: " ").lowercased()
+            let text = ([item.title, item.subject ?? ""] + item.tags + item.pages.map(\.title))
+                .joined(separator: " ").lowercased()
             return words.allSatisfy { text.contains($0) }
         }
         switch query.grouping {

@@ -21,21 +21,38 @@ Either build the index inside the library's own tree, or make a feed
 directory that holds `catalogue/` and `shots/` as copies or symlinks the
 static server follows. Other files (HTML pages, scripts) are ignored.
 
-Naming conventions `build_index.py` reads:
+What `build_index.py` reads (contract version 2, `docs/feed-schema.json`):
 
-- The first folder under `catalogue/` or `shots/` is the item's **subject**
-  (grouping in the app). A file directly in `catalogue/` or `shots/` has none.
-- `<name>-r<N>.<ext>` is revision N of `<name>`; a file with no `-r<N>` is
-  revision 1. The newest `--keep-revisions` (default 3) are listed, the
-  rest are left out of the index, so keep the older files where they are if
-  you want them in Compare.
-- The item id is a hash of its folder and name (without the revision), so it
-  stays the same when a new revision appears. **Renaming or moving a file
-  makes it a new item** (and "new" on the phone).
-- `created` is the file's modification time.
+- **A sheet is a folder.** Each first-level folder under `catalogue/` is one
+  sheet; its image files (PNG, JPEG, HEIC, in natural order, nested folders
+  included) are its pages, captioned with the file name. Other files (the
+  HTML layout page) are ignored. The cover in the grid is a contact sheet of
+  the first pages.
+- **Earlier renders** are `before/<same file name>` next to the page. They
+  become that page's previous render, the pair Compare opens on.
+- **A shot is a folder.** Each first-level folder under `shots/` is one shot.
+  The clip named like the folder is the shot; a clip named `<clip>_preview`
+  (or `-preview`) is that clip's low-data version, used on a metered
+  connection and not listed as a shot; other clips are variants (swipe
+  between them in the player); image files are stills (a "Frames" section).
+- A file directly in `catalogue/` or `shots/` is an item of its own.
+- **Re-renders overwrite files in place.** The build remembers each file's
+  content hash in `<feed root>/index-state.json` and counts a new revision
+  whenever it changes; the item's revision rises with it, so the phone shows
+  it as new. **Keep `index-state.json` between runs** (it sits next to
+  `index.json`); losing it restarts every revision at 1, which the phone does
+  not show as new. The file's `version` in the index is its content hash, so
+  the phone replaces its saved copy; thumbnails have the hash in their name.
+- Item and page ids are hashes of folder and file paths. **Renaming or moving
+  a folder or file makes it a new item.** (Moving to version 2 changed every
+  id: on the phone use Settings > Mark everything as seen once.)
+- There is no subject grouping any more (the folders are the items); the grid
+  lists them under one heading. A `subject` or `tags` can be added to an item
+  by hand-editing the builder if wanted.
+- `created` is the file's modification time (an item's is its newest page's).
 
-If the library's real names do not fit, change the grouping rules in
-`feedtools/feedlib.py` (`scan`) or tell me what the library does and I will.
+If the library's names still don't fit, change the rules in
+`feedtools/feedlib.py` (`Builder`) or tell me what the library does.
 
 ## 2. Build the index
 
@@ -45,8 +62,9 @@ Needs `python3`, `ffmpeg` and `ffprobe` on the machine that holds the library.
 python3 feedtools/build_index.py <feed root>
 ```
 
-It writes `<feed root>/thumbs/` and `<feed root>/index.json` atomically and
-prints counts only. Run it again whenever the library changes (it reuses
+It writes `<feed root>/thumbs/`, `<feed root>/index-state.json` and
+`<feed root>/index.json` (atomically) and prints counts only. It removes
+thumbnails nothing refers to any more. Run it again whenever the library changes (it reuses
 thumbnails that are already newer than their source). It warns about clips
 that are not fast-start; fix those with
 `ffmpeg -i in.mp4 -c copy -movflags +faststart out.mp4` or ask the clip

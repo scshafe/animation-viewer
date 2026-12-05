@@ -28,10 +28,10 @@ private struct RevisionPickers: View {
     }
 }
 
-private func initialPair(_ item: FeedItem) -> RevisionPair {
-    let defaults = item.defaultComparison
-    return RevisionPair(before: defaults?.before.revision ?? item.revision,
-                        after: defaults?.after.revision ?? item.revision)
+private func initialPair(_ page: FeedPage) -> RevisionPair {
+    let defaults = page.defaultComparison
+    return RevisionPair(before: defaults?.before.revision ?? page.revision,
+                        after: defaults?.after.revision ?? page.revision)
 }
 
 private func notOnPhone() -> String {
@@ -41,7 +41,7 @@ private func notOnPhone() -> String {
 /// Two renders of one sheet in the same place: drag the line to wipe between
 /// them, or flip; pan and zoom move both together.
 struct CompareSheetView: View {
-    let item: FeedItem
+    let page: FeedPage
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var pair: RevisionPair
@@ -52,9 +52,9 @@ struct CompareSheetView: View {
     @State private var after: LoadedSheet?
     @State private var failure: String?
 
-    init(item: FeedItem) {
-        self.item = item
-        _pair = State(initialValue: initialPair(item))
+    init(page: FeedPage) {
+        self.page = page
+        _pair = State(initialValue: initialPair(page))
     }
 
     var body: some View {
@@ -90,7 +90,7 @@ struct CompareSheetView: View {
             Button("Close", systemImage: "xmark.circle.fill") { dismiss() }
                 .labelStyle(.iconOnly).font(.title2)
             Spacer()
-            RevisionPickers(revisions: item.revisions, pair: $pair)
+            RevisionPickers(revisions: page.revisions, pair: $pair)
         }
         .foregroundStyle(.white)
         .padding()
@@ -126,10 +126,10 @@ struct CompareSheetView: View {
         failure = nil
         before = nil
         after = nil
-        guard let older = item.revisions.first(where: { $0.revision == pair.before }),
-              let newer = item.revisions.first(where: { $0.revision == pair.after }),
-              let olderURL = await model.fullFile(path: older.file.path),
-              let newerURL = await model.fullFile(path: newer.file.path) else {
+        guard let older = page.revisions.first(where: { $0.revision == pair.before }),
+              let newer = page.revisions.first(where: { $0.revision == pair.after }),
+              let olderURL = await model.fullFile(file: older.file),
+              let newerURL = await model.fullFile(file: newer.file) else {
             if !Task.isCancelled { failure = notOnPhone() }
             return
         }
@@ -149,7 +149,7 @@ struct CompareSheetView: View {
 
 /// Two renders of one shot side by side (stacked in portrait), one transport.
 struct CompareShotView: View {
-    let item: FeedItem
+    let page: FeedPage
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -157,9 +157,9 @@ struct CompareShotView: View {
     @State private var controller: CompareController?
     @State private var failure: String?
 
-    init(item: FeedItem) {
-        self.item = item
-        _pair = State(initialValue: initialPair(item))
+    init(page: FeedPage) {
+        self.page = page
+        _pair = State(initialValue: initialPair(page))
     }
 
     var body: some View {
@@ -191,7 +191,7 @@ struct CompareShotView: View {
                 Button("Close", systemImage: "xmark.circle.fill") { dismiss() }
                     .labelStyle(.iconOnly).font(.title2)
                 Spacer()
-                RevisionPickers(revisions: item.revisions, pair: $pair)
+                RevisionPickers(revisions: page.revisions, pair: $pair)
             }
             .foregroundStyle(.white)
             .padding()
@@ -221,15 +221,15 @@ struct CompareShotView: View {
         controller?.stop()
         controller = nil
         failure = nil
-        guard let older = item.revisions.first(where: { $0.revision == pair.before }),
-              let newer = item.revisions.first(where: { $0.revision == pair.after }),
-              let olderURL = await model.fullFile(path: older.file.path),
-              let newerURL = await model.fullFile(path: newer.file.path) else {
+        guard let older = page.revisions.first(where: { $0.revision == pair.before }),
+              let newer = page.revisions.first(where: { $0.revision == pair.after }),
+              let olderURL = await model.fullFile(file: older.file),
+              let newerURL = await model.fullFile(file: newer.file) else {
             if !Task.isCancelled { failure = notOnPhone() }
             return
         }
         if Task.isCancelled { return }
-        let made = CompareController(fps: item.clip?.fps ?? 24, duration: item.clip?.duration ?? 0)
+        let made = CompareController(fps: page.clip?.fps ?? 24, duration: page.clip?.duration ?? 0)
         controller = made
         made.load(older: olderURL, newer: newerURL)
     }

@@ -32,34 +32,48 @@ def sheet(path, size, hue):
         "-frames:v", "1", "-vf", f"hue=h={hue}", str(path))
 
 
-def clip(path, hue, faststart=True):
+def clip(path, hue, faststart=True, size="640x360", crf="23"):
     path.parent.mkdir(parents=True, exist_ok=True)
     flags = ["-movflags", "+faststart"] if faststart else []
-    run("ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24:duration=4",
-        "-vf", f"hue=h={hue}", "-c:v", "libx264", "-pix_fmt", "yuv420p", *flags, str(path))
+    run("ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=size={size}:rate=24:duration=4",
+        "-vf", f"hue=h={hue}", "-c:v", "libx264", "-crf", crf, "-pix_fmt", "yuv420p", *flags, str(path))
+
+
+def tile(path, hue, size="640x480"):
+    sheet(path, size, hue)
 
 
 def make(out, variant=None):
+    """The shapes the real library has (all made up): sheets are folders of
+    tiles with some `before/` renders; shots are folders with a final clip, a
+    `_preview`, variants and stills; plus loose single files."""
     out = Path(out)
     cat, shots = out / "catalogue", out / "shots"
-    sheet(cat / "example-character" / "expressions-r1.png", "2048x1536", 0)
-    sheet(cat / "example-character" / "expressions-r2.png", "2048x1536", 40)
-    sheet(cat / "example-character" / "turnaround.png", "1536x1536", 90)
-    sheet(cat / "example-style" / "palette.png", "1920x1080", 160)
-    sheet(cat / "large-sheet.png", "4096x3072", 220)
-    clip(shots / "example-character" / "walk-r1.mp4", 0)
-    clip(shots / "example-character" / "walk-r2.mp4", 60)
-    clip(shots / "example-character" / "wave.mp4", 120, faststart=variant != "slow-start")
-    clip(shots / "spin.mp4", 200)
-    index = feedlib.build_index(out, keep_revisions=3, generated="2026-12-04T10:00:00Z")
+    for n in range(1, 7):
+        tile(cat / "example-sheet" / f"pose-{n:02d}.png", n * 40)
+    tile(cat / "example-sheet" / "before" / "pose-02.png", 5)
+    tile(cat / "example-sheet" / "before" / "pose-05.png", 15)
+    (cat / "example-sheet" / "index.html").write_text("<p>layout page, ignored</p>")
+    tile(cat / "second-sheet" / "face-a.png", 100, "480x480")
+    tile(cat / "second-sheet" / "face-b.png", 140, "480x480")
+    sheet(cat / "large-sheet" / "wide.png", "4096x3072", 220)
+    sheet(cat / "loose-sheet.png", "800x600", 180)
+    clip(shots / "walk-test" / "walk-test.mp4", 0)
+    clip(shots / "walk-test" / "walk-test_preview.mp4", 0, size="320x180", crf="38")
+    clip(shots / "walk-test" / "walk-test-alt.mp4", 60, faststart=variant != "slow-start")
+    sheet(shots / "walk-test" / "frame-01.png", "640x360", 10)
+    sheet(shots / "walk-test" / "frame-02.png", "640x360", 20)
+    clip(shots / "spin" / "spin.mp4", 200)
+    clip(shots / "loose-clip.mp4", 120)
+    index = feedlib.build_index(out, generated="2026-12-04T10:00:00Z")
     feedlib.write_index(out, index)
     if variant == "bad-json":
-        (out / "index.json").write_text('{"version": 1, "items": [', encoding="utf-8")
+        (out / "index.json").write_text('{"version": 2, "items": [', encoding="utf-8")
     elif variant == "future-version":
-        index["version"] = 2
+        index["version"] = feedlib.VERSION + 1
         feedlib.write_index(out, index)
     elif variant == "missing-file":
-        (out / index["items"][0]["file"]["path"]).unlink()
+        (out / index["items"][0]["pages"][0]["file"]["path"]).unlink()
 
 
 def main(argv=None):

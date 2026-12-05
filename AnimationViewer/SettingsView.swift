@@ -39,7 +39,7 @@ struct SettingsView: View {
                     Button("Mark everything as seen") { model.markAllSeen() }
                 }
                 Section {
-                    LabeledContent("Files on this phone", value: "\(model.savedPaths.count)")
+                    LabeledContent("Files on this phone", value: "\(model.savedKeys.count)")
                     LabeledContent("Space used",
                                    value: ByteCountFormatter.string(fromByteCount: model.savedBytes, countStyle: .file))
                     Picker("Keep up to", selection: Binding(get: { model.cacheLimit }, set: { model.setCacheLimit($0) })) {
@@ -49,8 +49,8 @@ struct SettingsView: View {
                     }
                     Toggle("Fetch new items ahead of time", isOn: Binding(
                         get: { model.prefetchNew }, set: { model.setPrefetch($0) }))
-                    LabeledContent("Pinned", value: "\(model.pinnedPaths.count) (\(ByteCountFormatter.string(fromByteCount: model.pinnedBytes, countStyle: .file)))")
-                    if !model.pinnedPaths.isEmpty {
+                    LabeledContent("Pinned", value: "\(model.pinnedKeys.count) (\(ByteCountFormatter.string(fromByteCount: model.pinnedBytes, countStyle: .file)))")
+                    if !model.pinnedKeys.isEmpty {
                         Button("Unpin all") { model.unpinAll() }
                     }
                     Button("Remove downloaded files", role: .destructive) { model.removeSavedFiles() }

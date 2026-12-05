@@ -16,13 +16,13 @@ final class AppModel {
     private(set) var snapshot: FeedSnapshot = .empty
     private(set) var isRefreshing = false
     /// Feed paths of the full files saved on this phone, and their total size.
-    private(set) var savedPaths: Set<String> = []
+    private(set) var savedKeys: Set<String> = []
     private(set) var savedBytes: Int64 = 0
     private(set) var cacheLimit: Int64 = CacheLimit.standard
     /// What has been looked at (design 7.1); the badges and the "New" filter read it.
     private(set) var seen = SeenTracker()
     /// Feed paths of the pinned files, and their total size.
-    private(set) var pinnedPaths: Set<String> = []
+    private(set) var pinnedKeys: Set<String> = []
     private(set) var pinnedBytes: Int64 = 0
     /// Fetch new items ahead of time when the connection isn't metered.
     private(set) var prefetchNew = false
@@ -119,28 +119,54 @@ final class AppModel {
         updateSaved()
     }
 
-    func hasFile(_ item: FeedItem) -> Bool { savedPaths.contains(item.file.path) }
+    func hasFile(_ page: FeedPage) -> Bool { savedKeys.contains(page.file.cacheKey) }
+
+    /// Whether anything of the item is on this phone to open without the feed.
+    func hasAnyFile(_ item: FeedItem) -> Bool { item.allPages.contains(where: hasFile) }
 
     // MARK: Pinning and prefetching
 
-    func isPinned(_ item: FeedItem) -> Bool { pinnedPaths.contains(item.file.path) }
+    func isPinned(_ page: FeedPage) -> Bool { pinnedKeys.contains(page.file.cacheKey) }
 
-    /// Pins the file (fetching it first if need be), or unpins it back into
-    /// the ordinary cache.
-    func togglePin(_ item: FeedItem) async {
-        let path = item.file.path
-        if let kept = pinnedFiles.url(forKey: path) {
-            _ = try? fullFiles.adopt(kept, forKey: path)
-            fullFiles.evict(toLimit: cacheLimit, keeping: path)
-        } else if await fullFile(for: item) != nil, let saved = fullFiles.url(forKey: path) {
-            _ = try? pinnedFiles.adopt(saved, forKey: path)
+    func isPinnedAny(_ item: FeedItem) -> Bool { item.allPages.contains(where: isPinned) }
+
+    func isPinnedAll(_ item: FeedItem) -> Bool { !item.allPages.isEmpty && item.allPages.allSatisfy(isPinned) }
+
+    /// Pins the page's file (fetching it first if need be), or unpins it back
+    /// into the ordinary cache.
+    func togglePin(_ page: FeedPage) async {
+        if isPinned(page) { unpin(page) } else { await pin(page) }
+        updateSaved()
+    }
+
+    /// Pins every page and still of an item, or unpins them all if all are pinned.
+    func togglePinAll(_ item: FeedItem) async {
+        if isPinnedAll(item) {
+            for page in item.allPages { unpin(page) }
+        } else {
+            for page in item.allPages where !isPinned(page) { await pin(page) }
         }
         updateSaved()
     }
 
+    private func pin(_ page: FeedPage) async {
+        let key = page.file.cacheKey
+        if await fullFile(for: page) != nil, let saved = fullFiles.url(forKey: key) {
+            _ = try? pinnedFiles.adopt(saved, forKey: key)
+        }
+    }
+
+    private func unpin(_ page: FeedPage) {
+        let key = page.file.cacheKey
+        if let kept = pinnedFiles.url(forKey: key) {
+            _ = try? fullFiles.adopt(kept, forKey: key)
+            fullFiles.evict(toLimit: cacheLimit, keeping: key)
+        }
+    }
+
     func unpinAll() {
-        for path in pinnedFiles.keys() {
-            if let kept = pinnedFiles.url(forKey: path) { _ = try? fullFiles.adopt(kept, forKey: path) }
+        for key in pinnedFiles.keys() {
+            if let kept = pinnedFiles.url(forKey: key) { _ = try? fullFiles.adopt(kept, forKey: key) }
         }
         fullFiles.evict(toLimit: cacheLimit)
         updateSaved()
@@ -152,8 +178,11 @@ final class AppModel {
         if on { startPrefetch() } else { prefetchTask?.cancel() }
     }
 
-    /// Fetches the new items that fit, newest first, unless the connection is
-    /// metered (cellular, personal hotspot, Low Data Mode).
+    /// True on cellular, a personal hotspot or Low Data Mode.
+    var onMeteredConnection: Bool { connection.isMetered }
+
+    /// Fetches the pages of new items that fit, newest first, unless the
+    /// connection is metered.
     private func startPrefetch() {
         prefetchTask?.cancel()
         guard prefetchNew, base != nil, snapshot.state == .upToDate, !connection.isMetered else { return }
@@ -161,21 +190,21 @@ final class AppModel {
             items: items, isNew: isNew, isSaved: hasFile, limit: cacheLimit, used: fullFiles.totalBytes())
         guard !plan.isEmpty else { return }
         prefetchTask = Task { [weak self] in
-            for item in plan {
+            for page in plan {
                 guard let self, !Task.isCancelled, !self.connection.isMetered else { return }
-                _ = await self.fullFile(for: item)
+                _ = await self.fullFile(for: page)
             }
         }
     }
 
-    /// The full file on this phone: saved, or downloaded now. nil if neither.
-    func fullFile(for item: FeedItem) async -> URL? {
-        await fullFile(path: item.file.path)
+    /// The full file of a page on this phone: saved, or downloaded now. nil if neither.
+    func fullFile(for page: FeedPage) async -> URL? {
+        await fullFile(file: page.file)
     }
 
-    func fullFile(path: String) async -> URL? {
+    func fullFile(file: FeedFile) async -> URL? {
         guard let base else { return nil }
-        let url = try? await assets.fullFile(base: base, path: path, limit: cacheLimit)
+        let url = try? await assets.fullFile(base: base, file: file, limit: cacheLimit)
         updateSaved()
         return url
     }
@@ -202,9 +231,9 @@ final class AppModel {
     }
 
     private func updateSaved() {
-        pinnedPaths = pinnedFiles.keys()
+        pinnedKeys = pinnedFiles.keys()
         pinnedBytes = pinnedFiles.totalBytes()
-        savedPaths = fullFiles.keys().union(pinnedPaths)
+        savedKeys = fullFiles.keys().union(pinnedKeys)
         savedBytes = fullFiles.totalBytes()
     }
 

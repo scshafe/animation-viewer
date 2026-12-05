@@ -5,25 +5,25 @@ import SwiftUI
 /// in the grid's order. Only the page on screen plays.
 struct ShotViewerView: View {
     @Environment(AppModel.self) private var model
-    let items: [FeedItem]
+    let pages: [FeedPage]
     @State private var selection: String
-    @State private var comparing: FeedItem?
+    @State private var comparing: FeedPage?
     @Environment(\.dismiss) private var dismiss
 
-    init(items: [FeedItem], startID: String) {
-        self.items = items
+    init(pages: [FeedPage], startID: String) {
+        self.pages = pages
         _selection = State(initialValue: startID)
     }
 
-    private var current: FeedItem? { items.first { $0.id == selection } }
+    private var current: FeedPage? { pages.first { $0.id == selection } }
 
     var body: some View {
         ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
             TabView(selection: $selection) {
-                ForEach(items) { item in
-                    ShotPage(item: item, isCurrent: item.id == selection)
-                        .tag(item.id)
+                ForEach(pages) { page in
+                    ShotPage(page: page, isCurrent: page.id == selection)
+                        .tag(page.id)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
@@ -50,14 +50,14 @@ struct ShotViewerView: View {
         }
         .preferredColorScheme(.dark)
         .statusBarHidden()
-        .fullScreenCover(item: $comparing) { CompareShotView(item: $0) }
+        .fullScreenCover(item: $comparing) { CompareShotView(page: $0) }
     }
 }
 
 private struct ShotPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    let item: FeedItem
+    let page: FeedPage
     let isCurrent: Bool
 
     @State private var controller: PlayerController?
@@ -87,15 +87,14 @@ private struct ShotPage: View {
                 Image(uiImage: thumbnail).resizable().scaledToFit()
             }
         }
-        .task(id: item.thumb.path) {
+        .task(id: page.thumb.path) {
             guard let base = model.base,
-                  let data = try? await model.assets.thumbnail(base: base, path: item.thumb.path) else { return }
+                  let data = try? await model.assets.thumbnail(base: base, path: page.thumb.path) else { return }
             thumbnail = UIImage(data: data)
         }
         .task(id: isCurrent) {
             if isCurrent {
-                model.markSeen(item)
-                let made = PlayerController(item: item)
+                let made = PlayerController(page: page)
                 controller = made
                 await made.start(model: model)
             } else {
