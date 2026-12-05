@@ -1,7 +1,9 @@
 # animation-viewer: 3D models (design)
 
-Status: **proposed, not accepted** (issue #16). Nothing in this document is
-built; no app code goes on `main` until the owner accepts it. It extends
+Status: **proposed, not accepted** (issue #16). No app code goes on `main`
+until the owner accepts it. Revised after the library's findings (Part 9); a
+throwaway prototype of milestone 0 is on the branch `proto-3d`, never to be
+merged. It extends
 [design.md](design.md) (the feed contract, the cache, the player) and does not
 change what is built.
 
@@ -13,8 +15,7 @@ are flat shapes on the front of the head**.
 
 No model, picture or name from the library appears here. Examples are made up
 ("Example figure"). What the library can export and how much of the look it can
-bake in is being measured on the owner side; Part 9 lists what I am waiting
-for. Everything below about Apple's frameworks is from my knowledge of them, not
+bake in has now been measured on the owner side; Part 9 records it. Everything below about Apple's frameworks is from my knowledge of them, not
 from running them (no Swift on this machine); where I am unsure I say so, and
 milestone 0 is a throwaway prototype that settles those points on the phone
 before anything is built for real.
@@ -22,14 +23,13 @@ before anything is built for real.
 ## 1. Approach in one paragraph
 
 A model is a third kind of item beside sheets and shots: a **USDZ file in the
-feed** (with a skeleton animation inside, when it has one), shown by a SceneKit
-view the app owns. The app draws the look itself (two-tone toon shading that
-follows a light that travels with the camera, an outline drawn as a screen
-pass, a plain background with a soft ground disc), so the library does not have
-to bake anything, and it can still bake the look into the file and tell the app
-to show it as it is. One finger orbits, a pinch zooms, two fingers pan, a double
-tap resets. A model with motions gets the same scrub, step, speed and loop
-controls as the clip player.
+feed** (with a skeleton animation inside, when it has one, and a small sidecar
+JSON beside it), shown by a SceneKit view the app owns. The app shows the file
+as the library made it (flat colours, the shell outline drawn one-sided, the
+ground parts), and can instead draw the look itself: two-tone toon shading that
+follows a light fixed to the view, and an outline of constant screen width. One
+finger orbits, a pinch zooms, two fingers pan, a double tap resets. A model with
+a motion gets the same scrub, step, speed and loop controls as the clip player.
 
 ## 2. How the app draws a model
 
@@ -55,92 +55,110 @@ at almost no cost. D is not worth it for one viewer. A turntable *clip* (a shot
 of the model turning) already works in the app today and is the fallback if
 nothing here pans out, but it cannot be dragged.
 
+**Blend shapes** (new, from the library's findings: shape keys on the small
+mouth ribbon of each head): RealityKit plays blend shapes from a USDZ
+explicitly; I do not know whether SceneKit imports them as a morpher. The
+prototype reports how many morphers SceneKit finds in a model. The jaw bone
+opens the mouth, so the face works without blend shapes; if SceneKit drops
+them and the owner wants them, that is the reason to move to C.
+
 **The file format is USDZ**: it is what SceneKit, RealityKit and Quick Look
-all read, and a skeleton plus its animation can ride inside it. (SceneKit does
-not read glTF. If the library exports glTF it has to convert; that is on the
-owner side.)
+all read, and the library measured it: the shapes, the whole skeleton (36
+bones, face and hand bones included), one baked animation per file (a held
+prop moves with the hand) and a held expression all survive, where glTF lost
+the expression and split a carried prop into a second animation. (SceneKit does
+not read glTF anyway.) One file per character per motion, plus a rest file.
 
 ## 3. The outline
 
-| | Baked shell (library) | Hull drawn by the app | Screen pass drawn by the app |
-|---|---|---|---|
-| What | A second copy of the mesh, faces flipped, pushed out along its normals, black unlit, inside the file | Same shell, made by the app at load | An edge filter over the picture (depth and normals, or an object-id mask) |
-| Works in any viewer | Yes (also Quick Look) | No | No |
-| At different zooms | Width is in model units: a hairline (flickering) when small, fat when close | Can be made constant in screen pixels in the shader | Constant in screen pixels, easy to scale gently with zoom |
-| Thin parts (hair, fingers, fins) | Shell thicker than the part swallows it; sharp edges tear unless normals were smoothed | Same, and the app must smooth normals itself | A part thinner than the line becomes line, which reads as ink; very fine parts shimmer |
-| Inner lines (creases, the nose, a face shape) | No: silhouette only | No | Yes, where depth or normals jump |
-| With a skeleton | Moves with it (skinned like the body) | Needs the shell skinned like the body: fiddly in SceneKit | Free: it only reads the picture |
-| Extra cost | Doubles triangles and file size | Draw calls ×2 | One extra pass; antialiasing needs care |
+What the library found: its outline is already an **inverted-hull shell** (a
+grown copy with flipped faces and a dark material). It travels as geometry
+under a **fixed, known material name**, but it only looks right if the viewer
+hides the shell's front faces. Blender's USD export marks every mesh two-sided,
+so a stock viewer draws the shell over the whole model in black; with that
+material drawn **one-sided** the result matches the normal render. The shell's
+width is fixed in the world: heavy close up, gone far away, as wide as the part
+on thin parts.
 
-**Recommendation:** the app draws a **screen pass** by default (it needs
-nothing from the file, copes with skinned models and gives constant line width),
-and the app also **shows a baked shell untouched** when the model says
-`outline: "baked"`, so the library can hand-tune line weight if it prefers.
-I expect the screen pass to need tuning (grazing angles can speckle; fine parts
-can shimmer); that tuning is what prototype 0 is for. A model can also say
-`outline: "none"`.
+| | The file's shell, drawn one-sided by the app | A screen pass drawn by the app |
+|---|---|---|
+| Needs from the file | the shell mesh under its known material name | nothing |
+| What the app does | finds the material by name and turns two-sided off | dilates the model's silhouette in the finished picture |
+| At different zooms | width in model units: heavy close, a flickering hairline far away | constant width in screen pixels |
+| Thin parts | as wide as the part, swallows it | a part thinner than the line becomes line |
+| Inner lines | none (silhouette only) | none either (silhouette only) in the prototype |
+| With the skeleton | moves with the body | free: it reads the picture |
+| In a stock viewer | black unless the file is changed | n/a |
+
+I dropped my earlier idea of a depth-and-normals pass: in SceneKit a pass that
+draws the scene with its own shader does not get the skeleton's skinning, so it
+would show the rest pose over a moving body. The pass in the prototype reads
+only the finished picture (the model against a known page colour), which skinning
+does not touch, and draws a line of constant pixel width around the silhouette.
+It gives the same kind of line as the shell (silhouette only), so the two
+routes are directly comparable. Inner lines would need a second pass and are
+left for later.
+
+**Recommendation:** support both per model and compare on the phone: the
+file's shell (one-sided) when the model has one, and the app's pass, which also
+works for a model without a shell. The prototype has both, and "none". Which is
+the default is the owner's call after he has seen them; I expect the pass to
+look steadier when zooming and the shell to look truer to the normal render.
 
 ## 4. The shading
 
-- **Baked, unlit**: the file carries the final flat colours; the app switches
-  lighting off and shows them. The same picture in every viewer. The shadow
-  side is *painted on the model*, so when you turn it the shaded side turns
-  with it (like a pre-rendered turntable).
-- **Computed in the app (toon)**: two flat tones from the base colour, split at
-  a threshold of `normal · light` with a hard (slightly antialiased) edge. The
-  light is fixed relative to the camera (up and to one side of it), so the lit
-  side always faces you however you turn the model and the cartoon read stays
-  put. The dark tone is the base colour darkened and a little shifted; a file
-  that carries its own second tone can win later.
+The library has made two prototypes of the two-tone shade:
 
-**Recommendation:** computed toon is the default. The app supports both, per
-model (`look.shading`: `"toon"` or `"baked"`), and the viewer has a small
-**Look** menu (Shading: as the file / toon; Outline: as the file / app / off)
-that is only for comparing and is not saved in the feed. That is how the library
-can try each, with the same file, on the phone.
+1. **Baked into the file** as a tiny two-colour texture per material, shown
+   unlit. It matches the normal render from the front, but the shade is fixed to
+   the model and turns with it.
+2. **Flat colours plus a small sidecar JSON per model**: each material's two
+   tones, the light direction, the switch point (normal · light crosses 0.071),
+   the page and ground colours and the outline width. The app's own shader uses
+   a light fixed to the view, so the lit side always faces the viewer.
+
+The library recommends shipping the baked file by default, with the sidecar
+beside it, and moving to the app's shader if the owner wants the shade to
+follow the view. I agree and changed my default: **the app shows the file as
+it is by default, and has its own toon shader for models that come with a
+sidecar**. A model's colours come in as emission (one plain colour per
+material), which the app shows unlit; the toon shader replaces that with two
+flat tones split where normal · light crosses the switch point, antialiased by a
+hair. A Look menu in the viewer switches between them on the same file (not
+saved anywhere). Without a sidecar the app derives the dark tone by darkening
+the colour. In the prototype the sidecar's name and shape are my guess (Part 7).
 
 ## 5. The face and head shapes
 
-The worry: faces are flat shapes laid on the front of the head. In 3D those
-look wrong from the side or back (they float, cut into the head, get their own
-outline, and the shading across them is wrong). Options, and who does what:
+The worry was flat face shapes on the head. The library's heads are being
+sculpted with flat planes; eyes, brows and mouth stay separate flat parts on
+face bones, laid on those planes; a jaw bone opens the mouth; shape keys sit
+only on the small mouth ribbon. So faces arrive as ordinary skinned geometry,
+which every route above draws and animates. What this means for the app:
 
-1. **Features as real geometry on the head** (a slight bump or an inset
-   surface, bound to the head bone), with the head's **normals baked from a
-   smooth sphere or ellipsoid** (normal transfer, a standard cartoon trick) so
-   the toon boundary crosses the face cleanly. Works in every viewer. The
-   library's side; the most robust.
-2. **Flat decal planes**, a hair above the head. Cheapest for the library. The
-   app can help: hide or fade a decal when it faces away (`_decal` in its name),
-   push it toward the camera by a depth bias so it does not flicker against the
-   head, and keep it out of the outline (`_nooutline`). Edges of decals still
-   show from grazing angles.
-3. **A texture on the head** (UV): turns correctly, but is stretched near the
-   edges and loses the crisp vector look unless the texture is large.
-
-**Recommendation:** 1 where the library can; 2 as a fallback with the app
-help. The app's side is small and file-driven: **two name suffixes** on meshes
-or materials, because names survive every converter: `_nooutline` (the app
-draws no outline from this part) and `_decal` (fade it when facing away, bias
-its depth). Nothing in the app is specific to faces.
+- Nothing face-specific is needed to draw them. The shell is a grown copy of
+  the whole mesh, so features laid on planes sit inside it.
+- The two name suffixes I proposed (`_nooutline`, `_decal`) are **not built**;
+  the prototype will show whether features flicker against the head from
+  grazing angles or poke through the shell, and only then is a depth bias or a
+  fade worth adding.
+- Blend shapes on the mouth ribbon are the one risk (Part 2): the prototype
+  reports whether SceneKit sees them.
 
 ## 6. The background
 
-- **Page colour:** the system background (light and dark appearance follow the
-  phone), so it matches the rest of the app. A model may suggest its own pair
-  (`look.background.light` / `.dark`, hex) when its colours need it, for
-  example a pale model that vanishes on white. The viewer's Look menu can switch
-  to the model's pair or back. The outline colour is a fixed near-black; in dark
-  appearance the page is a mid-dark grey, not black, so the outline stays
-  visible. (To be judged on the phone.)
-- **Ground:** a flat, soft **disc** under the model (a radial blob, not a real
-  shadow, so it stays flat and cheap), sized from the model's bounds, and fixed
-  while the camera orbits. No floor plane or grid by default.
-- **Camera:** orbits around the model's centre with the up axis fixed, pitch
-  limited (about -10 to 80 degrees) so the ground disc stays below; a starting
-  yaw and pitch can come from the feed (`view`), else three-quarter from the front.
-  The view is transparent over a SwiftUI background; nothing is drawn outside
-  the model except the disc.
+- **Page colour:** from the sidecar (`page`) when there is one, else the system
+  background, in light and dark. Dark appearance uses the sidecar's colour as
+  given; the owner judges it on the phone. The outline colour is a fixed
+  near-black unless the sidecar sets one.
+- **Ground:** the library offers an optional ground disc and a flat contact
+  shadow as **two named parts** (about 300 triangles together). The app does not
+  draw its own disc: it shows or hides those parts (a switch in the Look menu,
+  and a setting later). A model without them has no ground. (Whole sets are too
+  heavy to ship, the library found.)
+- **Camera:** orbits around the model's centre with the up axis fixed and the
+  pitch limited, so the ground parts stay below; double tap or a button resets.
+  The view is transparent over the page colour.
 
 ## 7. The feed: contract version 3
 
@@ -157,8 +175,8 @@ shape of the index is changing, so the number changes with it.)
   "model": {
     "file":  { "path": "models/example-figure/example-figure.usdz",
                "type": "model/vnd.usdz+zip", "bytes": 4210000, "version": "9f2c41aa07be" },
-    "look":  { "shading": "toon", "outline": "app",
-               "background": { "light": "#f2f2f7", "dark": "#2b2b30" } },
+    "sidecar": { "path": "models/example-figure/example-figure.json",
+                 "type": "application/json", "bytes": 1800, "version": "5d0e77a1c2b9" },
     "view":  { "yaw": 30, "pitch": 10 },
     "motions": [
       { "id": "walk", "title": "Walk", "duration": 1.0, "fps": 24, "loops": true,
@@ -175,24 +193,27 @@ shape of the index is changing, so the number changes with it.)
   animation to a skeleton and merging animations in the app is not reliable.
   The cost is the mesh bytes repeated per motion; if that hurts, the library can
   ship fewer motions. `motions` may be empty.
-- `look`, `view` and `background` are all optional; absent means toon, app
-  outline, system background, three-quarter view. The poster `thumb` is
-  rendered by the library (the app cannot draw one without downloading the
-  model); a placeholder icon is used if it is absent.
+- `sidecar` and `view` are optional. The **sidecar** is the library's small
+  JSON beside the model: per-material tones, light direction, switch point,
+  page and ground colours, outline width. Its real name and shape are still
+  to be confirmed; the prototype reads a guess (below) leniently, ignoring
+  what it does not know, and the schema will follow what the library writes.
+  The poster `thumb` is rendered by the library; a placeholder icon is used if
+  it is absent.
 - `file.version` and `revision` work exactly as for sheets (design.md 2.3): a
   re-exported model in place gets a new version, the item's revision rises, it
   is "new" again, and the phone fetches the file again.
 - **Folder convention** for the generator (to be confirmed against what the
   library exports): `models/<name>/` is one item; the `.usdz` named like the
-  folder is the model; `<name>_<motion>.usdz` are its motions; `poster.png` or
-  `poster.jpg` is the poster. The generator reads an optional `look.json` in the
-  folder for `look`, `view` and `background`. Loose `.usdz` files are items of
+  folder is the rest file; `<name>_<motion>.usdz` are its motions; `poster.png`
+  or `poster.jpg` is the poster; `<name>.json` is the sidecar. Loose `.usdz` files are items of
   their own.
 - **Caching:** a model is fetched **whole** (USDZ is a zip and cannot start
   from a range read), with a progress bar, then kept under the same full-file
   cache as sheets and clips and the same 2 GB limit, keyed by path and version.
   Tapping a model shows the poster at once and the model when ready. Motions are
-  fetched when chosen. **Pinning** works as for clips (the model and the
+  fetched when chosen. At 1.2 to 1.5 MB per character (about 30k triangles) the
+  size is small; the limits below are cheap insurance. **Pinning** works as for clips (the model and the
   motions that were fetched). **Prefetch** of new items skips models over a size
   limit (default 25 MB, a setting) and never fetches them on a metered
   connection. **New** is the same revision rule and badge as everywhere.
@@ -203,39 +224,73 @@ shape of the index is changing, so the number changes with it.)
   plus the existing ETag and range checks on a URL. `docs/feed-schema.json`
   gains the model definition behind `version: 3`.
 
+**The sidecar the prototype reads** (my guess, every field optional, extra
+fields ignored; the library says what it really writes and I change the reader):
+
+```json
+{
+  "materials": { "<material name>": { "light": "#e8c9a0", "shade": "#b98f6a" } },
+  "light": [-0.35, 0.55, 0.76],
+  "switch": 0.071,
+  "page": "#f2f2f7",
+  "ground": "#d9d9de",
+  "outline": { "width": 3.0, "color": "#14141a", "material": "Outline" }
+}
+```
+
+`light` is the direction towards the light in view space (x right, y up, z
+towards the viewer); `width` is in screen points for the app's pass; `material`
+is the shell's material name if it differs from the default the prototype
+looks for.
+
 ## 8. The placeholder model
 
-A script (extending `make_placeholder_feed.py`, standard library only; it
-writes the files itself, no Blender or USD tools) makes **Example figure**: a
-capsule body, a sphere head, a thin fin on the head (the thin-part case), two
-flat discs on the head named `face_eyes_decal_nooutline` (the face case), flat
-colours, a two-bone skeleton, and one 24 fps swing motion as a second USDZ,
-plus a poster drawn with ffmpeg. It is a USD text layer in a hand-written,
-aligned, uncompressed zip. Tests check the zip and the USD text on Linux; a
-macOS CI step loads it with SceneKit and counts meshes and animations, so the
-file is proved to open where it matters. A deliberately bad variant (wrong
-alignment, missing file) goes in the existing broken-feed variants.
+A script (`feedtools/make_placeholder_model.py`, standard library only; it
+writes the files itself, no Blender or USD tools) makes **Example figure**, in
+the shape the library's exports have: a body and a head, a thin fin on the
+head (the thin-part case), two flat discs on the head as eyes, flat colours
+written as emission, a three-bone skeleton, one 24 fps swing, a small mouth
+ribbon with a blend shape, a shell mesh under a material named `Outline` with
+every mesh marked two-sided (as Blender's exporter does), and two ground parts
+(`ground_disc`, `ground_shadow`). It writes the rest file, a motion file and a
+sidecar. Tests check the zip (uncompressed, entries aligned to 64 bytes, the
+USD layer first) and the USD text on Linux; a macOS CI step loads the file with
+SceneKit and prints what it found (meshes, animation players, morphers,
+materials). The prototype bundles the motion file and its sidecar so it needs
+nothing private. The real shell, ground and sidecar names the library uses are
+to be confirmed; the prototype matches names loosely (below) and reports what it
+matched.
 
-## 9. What I am waiting for from the library side
+## 9. What the library measured (and what is still open)
 
-Not needed to review this, needed before milestone 1 is final: the export
-format and whether a skeleton animation survives it; how colour is stored
-(textures, vertex colours, materials); typical file size and motion count; what
-it can bake (outline shell, flat tones, smoothed head normals); and how a face
-is made today. If the answers change a recommendation above (for example, if
-the library can only export glTF, or only static models), I will revise this
-document before building.
+Measured with Blender's own exporters, re-imported and rendered beside the
+normal render: USDZ carries the shapes, the 36-bone skeleton, one baked
+animation per file and a held expression; glTF does not. A material's shader
+network does not travel in either format (everything arrives white); one plain
+flat colour per material written as emission does. The outline is an
+inverted-hull shell under a known material name that needs one-sided drawing. A
+character is about 30k triangles and 1.2 to 1.5 MB per USDZ. Heads are moving to
+sculpted flat planes with separate face parts on face bones, a jaw bone and
+shape keys on the mouth ribbon only. The library recommends shipping the baked
+file by default, with the sidecar beside it.
+
+Still open, and needed before milestone 1 is final: the real names of the shell
+material, the ground parts and the sidecar, and its exact shape; whether the
+baked two-colour texture arrives as an image the app can use; whether
+SceneKit shows the blend shapes (the prototype answers).
 
 ## 10. Milestones
 
 Each is its own PR, as before; "check" is what needs the owner on the phone.
 
-0. **Throwaway prototype**, on a branch, not merged. A SceneKit view of a model
-   built in code (capsule, sphere, thin fin, face discs, two bones, no file),
-   with the toon shader, the screen-pass outline against a hull, the
-   background and disc, and the Look menu. It answers: does the outline hold at
-   zoom and on the thin fin, does the toon look right turning, can a motion be
-   scrubbed and stepped. *Check:* install with
+0. **Throwaway prototype**, built, on the branch `proto-3d`, never merged: a
+   debug screen (Settings, "3D prototype") that loads one USDZ from a pasted
+   URL, or the bundled placeholder, plus its sidecar if present; orbit, zoom,
+   reset; play, scrub and step; switches for the outline (file shell one-sided /
+   app pass / none), the shading (as in the file / app toon) and the ground. It
+   answers: does the outline hold at zoom and on thin parts, does the toon look
+   right turning, can a motion be scrubbed and stepped, does SceneKit see the
+   blend shapes. *Check:* install with
    `scripts/phone-install-helper.sh run --ref <branch>`; say what it looks like.
 1. **Contract and fixtures**, no screens: schema v3, generator, placeholder
    model, `check_feed.py`, the Kit's model types and tests, the SceneKit load
@@ -266,23 +321,25 @@ Each has my recommendation first. Each can be answered "agreed" or changed.
 2. **File format.** Recommend: USDZ only, one complete file per motion.
    *Alternatives:* glTF (SceneKit cannot read it; the library would convert);
    one file with all motions (not reliable to play).
-3. **Outline.** Recommend: a screen pass by default, a baked shell shown as it
-   is when the model says so, "none" available. *Alternative:* require a baked
-   shell from the library (works anywhere, but line weight shifts with zoom).
-4. **Shading.** Recommend: toon computed in the app with a camera-relative
-   light, and baked-unlit supported per model, with a Look menu to compare.
-   *Alternative:* baked only (a fixed shadow side, nothing for the app to do).
-5. **Faces and heads.** Recommend: the library builds features as geometry with
-   normals baked from a smooth head, decal planes as a fallback; the app
-   understands two name suffixes (`_nooutline`, `_decal`). *Alternative:* faces
-   as a texture.
-6. **Background.** Recommend: system page colour in light and dark, an optional
-   per-model pair, a flat soft ground disc, orbit with limited pitch.
-   *Alternatives:* the feed's colour only; a floor plane with a real shadow.
+3. **Outline.** Recommend: support both and decide after the prototype: the
+   file's shell drawn one-sided by the app, and the app's own screen pass
+   (silhouette, constant width), plus "none". *Alternative:* only the file's
+   shell (works with the library as it is; width shifts with zoom).
+4. **Shading.** Recommend: as the library suggests, the baked file by default,
+   with the app's toon shader for models that carry a sidecar, and a Look menu to
+   compare on the same file. *Alternative:* toon only (shade follows the view,
+   needs the sidecar for every model).
+5. **Faces and heads.** Recommend: nothing face-specific in the app; they are
+   ordinary skinned parts. Add a depth bias or fade only if the prototype shows
+   flicker. *Alternative:* the two name suffixes I first proposed.
+6. **Background.** Recommend: the sidecar's page colour (else the system's), the
+   library's two ground parts shown or hidden by a switch, orbit with limited
+   pitch. *Alternatives:* a disc drawn by the app; a floor plane with a real
+   shadow.
 7. **The feed.** Recommend: contract version 3 with kind `model`, optional
-   `look`, `view` and `motions`, the app reading 2 and 3, a folder convention
-   (`models/<name>/`, motions as `<name>_<motion>.usdz`, `poster.png`, optional
-   `look.json`). *Alternative:* keep version 2 with the new kind (old apps would
+   `sidecar`, `view` and `motions`, the app reading 2 and 3, a folder convention
+   (`models/<name>/`, motions as `<name>_<motion>.usdz`, `poster.png`,
+   `<name>.json` sidecar). *Alternative:* keep version 2 with the new kind (old apps would
    skip it, but the shape changes, so I would rather say so).
 8. **Size and cache.** Recommend: whole-file fetch with progress, under the
    existing 2 GB cache, pinning as for clips, no automatic prefetch above 25 MB
@@ -290,7 +347,9 @@ Each has my recommendation first. Each can be answered "agreed" or changed.
 9. **Where it lives in the app.** Recommend: a third tab, Models, with the same
    grouping, search, "new" and pinning. *Alternative:* models inside the sheet
    or shot an item belongs to (needs a link between them the feed does not have).
-10. **Prototype first.** Recommend: yes, milestone 0, before the contract is
-    built, because the outline, the toon look and scrubbing are exactly what I
-    cannot judge without a phone. *Alternative:* skip it and build milestones
-    1 to 3 straight, accepting that the first look may need rework.
+10. **Prototype first.** Done (branch `proto-3d`): the owner judges the look on
+    the phone before the contract is built. After it, the decisions above are
+    confirmed or changed, and milestone 1 starts.
+11. **Blend shapes.** Recommend: keep SceneKit unless the prototype shows it
+    drops the mouth ribbon's blend shapes *and* the owner wants them; then move
+    to RealityKit. *Alternative:* RealityKit from the start.
