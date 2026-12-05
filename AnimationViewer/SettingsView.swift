@@ -26,6 +26,11 @@ struct SettingsView: View {
                 } footer: {
                     Text("The phone must be on the tailnet to reach it.")
                 }
+                Section {
+                    NavigationLink("3D prototype (debug)") { ModelPrototypeView() }
+                } footer: {
+                    Text("A throwaway test of showing 3D models (docs/design-3d.md). Not part of the app.")
+                }
                 Section("Feed") {
                     if let index = model.snapshot.index {
                         LabeledContent("Updated", value: index.generated.formatted(date: .abbreviated, time: .shortened))
