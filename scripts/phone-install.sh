@@ -285,6 +285,12 @@ main() {
   fi
   if [ "$build_rc" != 0 ] || ! grep -q '\*\* BUILD SUCCEEDED \*\*' "$LOG"; then
     show_errors "$LOG"
+    if grep -q -i 'missing Metal Toolchain' "$LOG"; then
+      die "$EX_BUILD" "the build needs the Metal Toolchain, which this Mac's Xcode does not have" \
+        "The app has a .metal shader file, and compiling it needs that Xcode component." \
+        "Install it once with: xcodebuild -downloadComponent MetalToolchain" \
+        "(a download), or build a ref without .metal files."
+    fi
     if grep -q -E 'No Account for Team|No profiles for|Communication with Apple failed|not registered' "$LOG"; then
       echo "  The log mentions provisioning. Open Xcode > Settings > Accounts, check that"
       echo "  the Apple ID is signed in, and that the phone is registered (docs/phone-install.md)."
