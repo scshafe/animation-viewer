@@ -33,7 +33,7 @@ scripts/phone-install.sh          # fetch, build, sign, install, open
 scripts/phone-install.sh --check  # unsigned build only
 ```
 
-First-time steps, options and exit codes: [docs/phone-install.md](docs/phone-install.md).
+Over ssh or from another machine: `scripts/phone-install-helper.sh run`. First-time steps, options and exit codes: [docs/phone-install.md](docs/phone-install.md).
 
 ## Try it with the placeholder feed (no library needed)
 

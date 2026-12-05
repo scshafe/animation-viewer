@@ -20,6 +20,7 @@ XCODEGEN = "#!/bin/sh\necho \"xcodegen $*\" >> \"$STUB_LOG\"\nexit 0\n"
 
 XCODEBUILD = r"""#!/bin/sh
 echo "xcodebuild $*" >> "$STUB_LOG"
+if [ -n "$STUB_REPLACE" ]; then printf 'echo replaced; exit 99\n' > "$STUB_REPLACE"; fi
 dd=""
 while [ $# -gt 0 ]; do
   if [ "$1" = -derivedDataPath ]; then dd=$2; fi
@@ -243,6 +244,13 @@ class PhoneInstall(unittest.TestCase):
         r = self.go("--no-pull", STUB_FAIL="process")
         self.assertEqual(r.returncode, 10, r.stdout)
         self.assertSafe(r.stdout)
+
+    def test_replacing_the_script_mid_run_changes_nothing(self):
+        # --ref checks out another commit while bash is still reading the file.
+        r = self.go("--check", STUB_REPLACE=str(self.work / "scripts/phone-install.sh"))
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("RESULT: ok", r.stdout)
+        self.assertNotIn("replaced", r.stdout)
 
     def test_bundle_id_matches_the_spec(self):
         script = (REPO / "scripts/phone-install.sh").read_text()
