@@ -75,3 +75,5 @@ jobs:
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/xcodebuild.log" \
             | grep -E --line-buffered '(error:|warning: .*AnimationViewer|\*\* )' || true
           grep -q '\*\* BUILD SUCCEEDED \*\*' "$RUNNER_TEMP/xcodebuild.log"
+      - name: Phone install script, unsigned check
+        run: ./scripts/phone-install.sh --check --no-pull --jobs 4
