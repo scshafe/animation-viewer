@@ -46,7 +46,9 @@ final class ModelLookTests: XCTestCase {
     }
 
     func testTonesFallBackToTheBaseColour() {
-        let sidecar = look(#"{"materials": {"Body": {"light": "#ffffff", "shade": "#000000"}}}"#)
+        let sidecar = look("""
+        {"materials": {"Body": {"light": "#ffffff", "shade": "#000000"}}}
+        """)
         XCTAssertEqual(sidecar.tones(for: "Body", base: nil)?.shade, ModelColor(hex: "#000000"))
         let base = ModelColor(hex: "#ff0000")!
         XCTAssertEqual(sidecar.tones(for: "Other", base: base)?.light, base)
