@@ -57,8 +57,12 @@ nothing here pans out, but it cannot be dragged.
 
 **Blend shapes** (new, from the library's findings: shape keys on the small
 mouth ribbon of each head): RealityKit plays blend shapes from a USDZ
-explicitly; I do not know whether SceneKit imports them as a morpher. The
-prototype reports how many morphers SceneKit finds in a model. The jaw bone
+explicitly. For SceneKit I now have one data point: CI loaded the placeholder
+model (a mouth ribbon with one blend shape, animated) with SceneKit on macOS,
+and it came in as a morpher with one target plus an animation player for the
+weights, next to the player for the skeleton. That is the placeholder, not a
+real export, so the prototype also reports the morphers it finds in whatever
+model it is given. The jaw bone
 opens the mouth, so the face works without blend shapes; if SceneKit drops
 them and the owner wants them, that is the reason to move to C.
 
@@ -350,6 +354,6 @@ Each has my recommendation first. Each can be answered "agreed" or changed.
 10. **Prototype first.** Done (branch `proto-3d`): the owner judges the look on
     the phone before the contract is built. After it, the decisions above are
     confirmed or changed, and milestone 1 starts.
-11. **Blend shapes.** Recommend: keep SceneKit unless the prototype shows it
-    drops the mouth ribbon's blend shapes *and* the owner wants them; then move
-    to RealityKit. *Alternative:* RealityKit from the start.
+11. **Blend shapes.** Recommend: keep SceneKit (it imported the placeholder's
+    blend shape, part 2) unless the prototype shows it drops a real model's
+    mouth-ribbon shapes *and* the owner wants them; then move to RealityKit. *Alternative:* RealityKit from the start.
