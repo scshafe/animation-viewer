@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "animation-viewer feed index (version 1)",
-  "description": "docs/design.md section 2.3. feedtools/check_feed.py is the executable check (it also tests the files, sizes, ranges and fast start); this schema is the same shape for other tools. Unknown fields are allowed; unknown kinds are skipped by the app.",
+  "title": "animation-viewer feed index (version 2)",
+  "description": "docs/design.md section 2 and docs/feed-setup.md. feedtools/check_feed.py is the executable check (it also tests the files, sizes, ranges and fast start); this schema is the same shape for other tools. Unknown fields are allowed; unknown kinds are skipped by the app.",
   "type": "object",
   "required": ["version", "generated", "items"],
   "properties": {
-    "version": { "const": 1 },
+    "version": { "const": 2 },
     "generated": { "$ref": "#/$defs/time" },
     "items": { "type": "array", "items": { "$ref": "#/$defs/item" } }
   },
@@ -24,16 +24,25 @@
         "type": { "type": "string" },
         "bytes": { "type": "integer", "minimum": 0 },
         "width": { "type": "integer", "minimum": 1 },
-        "height": { "type": "integer", "minimum": 1 }
+        "height": { "type": "integer", "minimum": 1 },
+        "version": { "type": "string", "description": "Changes whenever the file's content does. Files are re-rendered in place, so the app keeps its saved copy under path + version." }
       }
     },
     "thumb": {
       "type": "object",
       "required": ["path", "width", "height"],
       "properties": {
-        "path": { "$ref": "#/$defs/path" },
+        "path": { "$ref": "#/$defs/path", "description": "Must change when the picture does: the app keeps thumbnails by path." },
         "width": { "type": "integer", "minimum": 1 },
         "height": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "clip": {
+      "type": "object",
+      "required": ["duration"],
+      "properties": {
+        "duration": { "type": "number", "exclusiveMinimum": 0 },
+        "fps": { "type": ["number", "null"], "exclusiveMinimum": 0 }
       }
     },
     "previous": {
@@ -46,13 +55,34 @@
         "thumb": { "$ref": "#/$defs/thumb" }
       }
     },
+    "page": {
+      "type": "object",
+      "required": ["id", "title", "created", "revision", "file", "thumb"],
+      "description": "One picture of a sheet, one clip of a shot, or one still of a shot.",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "created": { "$ref": "#/$defs/time" },
+        "revision": { "type": "integer", "minimum": 1 },
+        "file": { "$ref": "#/$defs/file" },
+        "thumb": { "$ref": "#/$defs/thumb" },
+        "clip": { "$ref": "#/$defs/clip" },
+        "preview": {
+          "type": "object",
+          "description": "A lower-quality clip of the same shot, for slow or metered connections.",
+          "required": ["file"],
+          "properties": { "file": { "$ref": "#/$defs/file" }, "clip": { "$ref": "#/$defs/clip" } }
+        },
+        "previous": { "type": ["array", "null"], "items": { "$ref": "#/$defs/previous" } }
+      }
+    },
     "item": {
       "type": "object",
       "required": ["id", "kind"],
       "properties": { "kind": { "type": "string" } },
       "if": { "properties": { "kind": { "enum": ["sheet", "shot"] } } },
       "then": {
-        "required": ["id", "kind", "title", "created", "revision", "file", "thumb"],
+        "required": ["id", "kind", "title", "created", "revision", "thumb", "pages"],
         "properties": {
           "id": { "type": "string", "minLength": 1 },
           "kind": { "enum": ["sheet", "shot"] },
@@ -61,21 +91,12 @@
           "tags": { "type": ["array", "null"], "items": { "type": "string" } },
           "created": { "$ref": "#/$defs/time" },
           "revision": { "type": "integer", "minimum": 1 },
-          "file": { "$ref": "#/$defs/file" },
           "thumb": { "$ref": "#/$defs/thumb" },
-          "clip": {
-            "type": ["object", "null"],
-            "required": ["duration"],
-            "properties": {
-              "duration": { "type": "number", "exclusiveMinimum": 0 },
-              "fps": { "type": ["number", "null"], "exclusiveMinimum": 0 }
-            }
-          },
-          "captions": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/path" }] },
-          "previous": { "type": ["array", "null"], "items": { "$ref": "#/$defs/previous" } }
+          "pages": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/page" } },
+          "stills": { "type": ["array", "null"], "items": { "$ref": "#/$defs/page" } }
         },
         "if": { "properties": { "kind": { "const": "shot" } } },
-        "then": { "required": ["clip"], "properties": { "clip": { "type": "object" } } }
+        "then": { "properties": { "pages": { "items": { "required": ["clip"] } } } }
       }
     }
   }

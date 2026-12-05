@@ -27,7 +27,7 @@ protocol PlaybackControlling: AnyObject {
 @MainActor
 @Observable
 final class PlayerController: PlaybackControlling {
-    let item: FeedItem
+    let page: FeedPage
     let player = AVPlayer()
 
     private(set) var isPlaying = false
@@ -46,12 +46,12 @@ final class PlayerController: PlaybackControlling {
     @ObservationIgnored private var resumeAfterScrub = false
     @ObservationIgnored private var started = false
 
-    init(item: FeedItem) {
-        self.item = item
-        duration = item.clip?.duration ?? 0
+    init(page: FeedPage) {
+        self.page = page
+        duration = page.clip?.duration ?? 0
     }
 
-    var fps: Double { item.clip?.fps ?? 24 }
+    var fps: Double { page.clip?.fps ?? 24 }
 
     func start(model: AppModel) async {
         guard !started, let base = model.base else { return }
@@ -63,11 +63,15 @@ final class PlayerController: PlaybackControlling {
         ) { [weak self] time in
             MainActor.assumeIsolated { self?.tick(time) }
         }
-        if model.hasFile(item), let saved = await model.fullFile(for: item) {
+        if model.hasFile(page), let saved = await model.fullFile(for: page) {
             load(saved, local: true, resumeAt: nil, playing: true)
-        } else if let remote = FeedPath.url(base: base, path: item.file.path) {
+        } else if model.onMeteredConnection, let low = page.preview,
+                  let lowURL = FeedPath.url(base: base, path: low.file.path) {
+            // Metered and not saved: the low-data clip, and no big download.
+            load(lowURL, local: false, resumeAt: nil, playing: true)
+        } else if let remote = FeedPath.url(base: base, path: page.file.path) {
             load(remote, local: false, resumeAt: nil, playing: true)
-            let wanted = item
+            let wanted = page
             downloadTask = Task { [weak self] in
                 guard let saved = await model.fullFile(for: wanted) else { return }
                 self?.switchToSaved(saved)

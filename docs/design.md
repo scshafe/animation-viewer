@@ -49,85 +49,69 @@ This is what the owner session must publish. It is deliberately small.
 The owner session may keep any folder structure under `catalogue/` and
 `shots/`; the app never infers meaning from paths, only from `index.json`.
 
-### 2.3 `index.json` (version 1)
+### 2.3 `index.json` (version 2)
+
+Version 1 described one file per item. The real library's items are folders
+(a sheet is a folder of tiles, a shot a folder with variants and stills) and
+its re-renders overwrite files in place, so version 2 (issue #10) lists
+**items made of pages**. `docs/feed-schema.json` is the exact shape and
+`docs/feed-setup.md` says how the library's folders map to it; the outline:
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "generated": "2026-12-04T10:00:00Z",
   "items": [
     {
-      "id": "stable-opaque-id",
-      "kind": "sheet",
-      "title": "Expression sheet, walk-cycle test",
-      "subject": "Example Character",
-      "tags": ["expression"],
-      "created": "2026-12-03T18:20:00Z",
-      "revision": 2,
-      "file": {
-        "path": "catalogue/example/expressions-r2.png",
-        "type": "image/png",
-        "bytes": 5321876,
-        "width": 4096,
-        "height": 3072
-      },
-      "thumb": { "path": "thumbs/stable-opaque-id-r2.jpg", "width": 480, "height": 360 },
-      "clip": null,
-      "captions": null,
-      "previous": [
-        { "revision": 1, "created": "2026-12-02T09:00:00Z",
-          "file": { "path": "catalogue/example/expressions-r1.png",
-                    "type": "image/png", "bytes": 4980112,
-                    "width": 4096, "height": 3072 },
-          "thumb": { "path": "thumbs/stable-opaque-id-r1.jpg",
-                     "width": 480, "height": 360 } }
+      "id": "folder-hash", "kind": "sheet", "title": "Example sheet",
+      "created": "2026-12-03T18:20:00Z", "revision": 3,
+      "thumb": { "path": "thumbs/<id>-cover-<hash>.jpg", "width": 480, "height": 480 },
+      "pages": [
+        {
+          "id": "file-hash", "title": "pose 02", "created": "2026-12-03T18:20:00Z",
+          "revision": 2,
+          "file": { "path": "catalogue/example-sheet/pose-02.png", "type": "image/png",
+                    "bytes": 321876, "width": 4096, "height": 3072, "version": "9f2c41aa07be" },
+          "thumb": { "path": "thumbs/<id>-<hash>.jpg", "width": 480, "height": 360 },
+          "previous": [ { "revision": 1, "created": "2026-12-02T09:00:00Z",
+                          "file": { "...": "catalogue/example-sheet/before/pose-02.png" },
+                          "thumb": { "...": "thumbs/..." } } ]
+        }
       ]
     },
     {
-      "id": "another-stable-id",
-      "kind": "shot",
-      "title": "Walk, three-quarter view",
-      "subject": "Example Character",
-      "tags": ["walk"],
-      "created": "2026-12-04T08:00:00Z",
-      "revision": 1,
-      "file": { "path": "shots/example/walk-r1.mp4", "type": "video/mp4",
-                "bytes": 18400221, "width": 1280, "height": 720 },
-      "thumb": { "path": "thumbs/another-stable-id-r1.jpg", "width": 480, "height": 270 },
-      "clip": { "duration": 4.0, "fps": 24 },
-      "captions": "shots/example/walk-r1.vtt",
-      "previous": []
+      "id": "folder-hash", "kind": "shot", "title": "Walk test", "...": "...",
+      "pages": [
+        { "title": "walk test", "clip": { "duration": 4.0, "fps": 24 },
+          "preview": { "file": { "...": "shots/walk-test/walk-test_preview.mp4" },
+                       "clip": { "duration": 4.0, "fps": 24 } },
+          "...": "file, thumb, revision as above" }
+      ],
+      "stills": [ { "title": "frame 01", "...": "a page of images" } ]
     }
   ]
 }
 ```
 
-Rules:
-
-| Field | Required | Notes |
-|---|---|---|
-| `version` | yes | Integer. The app refuses a higher major version it does not know and says so, rather than guessing. |
-| `generated` | yes | UTC, ISO 8601. Shown as "feed updated ...". |
-| `items[].id` | yes | Stable across revisions of the same piece of work; opaque; never reused. This is the identity "new" and "before/after" hang on. |
-| `kind` | yes | `sheet` or `shot`. Unknown kinds are skipped, not fatal. |
-| `title` | yes | Display text. |
-| `subject` | no | The character or subject the item belongs to; the grouping key. Absent means "Ungrouped". |
-| `tags` | no | Short free-form strings (for example `expression`, `style`, `walk`); used for filtering, not required. |
-| `created` | yes | When **this revision** appeared. Drives sort order and "new". |
-| `revision` | yes | Integer, 1 for first render, rises with each replacement. |
-| `file` | yes | `path` relative to the feed root, `type`, `bytes`, and `width`/`height` (the app lays out and sizes the zoom view before download). |
-| `thumb` | yes | A JPEG about 480 px on the long edge. The only thing fetched to draw a grid. |
-| `clip` | shots | `duration` seconds, `fps`. Absent for sheets. Frame stepping needs `fps`; the app falls back to the track's own rate if missing. |
-| `captions` | no | Path to a WebVTT file for clips that have captions. |
-| `previous` | no | Earlier revisions of the same `id`, newest first, each with `file` and `thumb`. Present only if the owner session keeps replaced renders (Decision 6). |
-
-All paths are relative, URL-safe after percent-encoding, and contain no `..`.
-Unknown fields are ignored, so the owner session can add information without
-breaking the app. Items may be listed in any order; the app sorts.
-
-`index.json` stays small: roughly 1 KB per item, so a library of a few thousand
-items is a few megabytes at worst, well within one request even on a slow link
-(and the app asks with `If-None-Match`, so an unchanged feed costs a `304`).
+- An **item** is what the grid shows: one sheet or one shot, with a cover
+  `thumb`. `revision` rises whenever anything in it changes, which is what
+  makes it "new" again (7.1). `subject` and `tags` are optional; the grid
+  groups by `subject` when present and lists the rest under one heading.
+- A **page** is one picture of a sheet, one clip of a shot (the first is the
+  shot, the others are variants you swipe between) or one still of a shot
+  (`stills`). Clips have `clip`; a clip may have a lower-quality `preview`
+  for slow or metered connections.
+- `previous` lists earlier renders of a page newest first (the library keeps
+  them in `before/`), for Compare (7.2).
+- `file.version` changes whenever the file's content does. Files are
+  re-rendered in place, so the phone saves a file under its path **and**
+  version and fetches it again when the version moves. A thumbnail's path
+  must change with its picture (the phone keeps thumbnails by path).
+- Paths are relative, URL-safe after percent-encoding, no `..`. Unknown fields
+  are ignored; unknown kinds are skipped. Items may be in any order.
+- The app reads only version 2; any other version gets a plain "update the
+  app" or "feed is newer" message rather than a guess. Captions were dropped
+  (the library has none).
 
 ### 2.4 What the owner session has to do
 

@@ -5,9 +5,11 @@ Run this where the library is (the owner's side), never from this repository's
 CI. It reads <root>/catalogue and <root>/shots, writes <root>/thumbs/ and
 <root>/index.json, and prints counts only (no names, no paths).
 
-    python3 feedtools/build_index.py <root> [--keep-revisions 3]
+    python3 feedtools/build_index.py <root>
 
-Needs ffmpeg and ffprobe on PATH. Conventions: see feedlib.scan.
+Needs ffmpeg and ffprobe on PATH. Conventions: see feedlib (docs/feed-setup.md). Also writes
+<root>/index-state.json, which must be kept between runs: it is how a
+re-render that overwrites a file is noticed.
 """
 
 import argparse
@@ -21,21 +23,19 @@ import feedlib  # noqa: E402
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("root", type=Path)
-    ap.add_argument("--keep-revisions", type=int, default=3,
-                    help="newest revisions listed per item, current included (default 3)")
     args = ap.parse_args(argv)
-    index = feedlib.build_index(args.root, args.keep_revisions)
+    index = feedlib.build_index(args.root)
     problems = feedlib.validate_index(index)
-    slow = [
-        i for i, it in enumerate(index["items"])
-        if it["kind"] == "shot"
-        and feedlib.file_faststart(args.root / it["file"]["path"]) is not True
-    ]
+    slow = sum(
+        1 for kind, ref, video in feedlib.all_refs(index)
+        if kind == "file" and video and feedlib.file_faststart(args.root / ref["path"]) is not True
+    )
     feedlib.write_index(args.root, index)
     sheets = sum(1 for i in index["items"] if i["kind"] == "sheet")
-    print(f"index.json written: {sheets} sheets, {len(index['items']) - sheets} shots")
+    pages = sum(len(i["pages"]) + len(i.get("stills", [])) for i in index["items"])
+    print(f"index.json written: {sheets} sheets, {len(index['items']) - sheets} shots, {pages} pages")
     if slow:
-        print(f"warning: {len(slow)} clips are not fast-start "
+        print(f"warning: {slow} clips are not fast-start "
               "(re-mux with: ffmpeg -i in.mp4 -c copy -movflags +faststart out.mp4)")
     if problems:
         print(f"contract problems: {len(problems)}")

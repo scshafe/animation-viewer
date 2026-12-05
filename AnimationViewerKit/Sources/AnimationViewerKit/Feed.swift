@@ -22,13 +22,23 @@ public struct FeedFile: Codable, Equatable, Hashable, Sendable {
     public var bytes: Int64
     public var width: Int
     public var height: Int
+    /// Changes whenever the content does. The library re-renders in place, so
+    /// the same path can hold a different picture tomorrow.
+    public var version: String?
 
-    public init(path: String, type: String, bytes: Int64, width: Int, height: Int) {
+    public init(path: String, type: String, bytes: Int64, width: Int, height: Int, version: String? = nil) {
         self.path = path
         self.type = type
         self.bytes = bytes
         self.width = width
         self.height = height
+        self.version = version
+    }
+
+    /// What the phone files its saved copy under: path and version, so a
+    /// re-rendered file is fetched again instead of served stale.
+    public var cacheKey: String {
+        version.map { "\(path)@\($0)" } ?? path
     }
 }
 
@@ -45,7 +55,7 @@ public struct FeedThumb: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Duration and frame rate of a shot.
+/// Duration and frame rate of a clip.
 public struct ClipInfo: Codable, Equatable, Hashable, Sendable {
     public var duration: Double
     public var fps: Double?
@@ -56,7 +66,18 @@ public struct ClipInfo: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// An earlier render of an item, kept for comparing (design section 7.2).
+/// A lower-quality clip of the same shot, for slow or metered connections.
+public struct LowDataClip: Codable, Equatable, Hashable, Sendable {
+    public var file: FeedFile
+    public var clip: ClipInfo?
+
+    public init(file: FeedFile, clip: ClipInfo? = nil) {
+        self.file = file
+        self.clip = clip
+    }
+}
+
+/// An earlier render of a page, kept for comparing (design section 7.2).
 public struct FeedRevision: Codable, Equatable, Hashable, Sendable {
     public var revision: Int
     public var created: Date
@@ -71,7 +92,65 @@ public struct FeedRevision: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// One sheet or shot: the current revision, and earlier ones newest first.
+/// One picture of a sheet, one clip of a shot, or one still of a shot.
+public struct FeedPage: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var title: String
+    public var created: Date
+    public var revision: Int
+    public var file: FeedFile
+    public var thumb: FeedThumb
+    public var clip: ClipInfo?
+    public var preview: LowDataClip?
+    public var previous: [FeedRevision]
+
+    public init(
+        id: String, title: String, created: Date, revision: Int, file: FeedFile, thumb: FeedThumb,
+        clip: ClipInfo? = nil, preview: LowDataClip? = nil, previous: [FeedRevision] = []
+    ) {
+        self.id = id
+        self.title = title
+        self.created = created
+        self.revision = revision
+        self.file = file
+        self.thumb = thumb
+        self.clip = clip
+        self.preview = preview
+        self.previous = previous
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, created, revision, file, thumb, clip, preview, previous
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        created = try c.decode(Date.self, forKey: .created)
+        revision = try c.decode(Int.self, forKey: .revision)
+        file = try c.decode(FeedFile.self, forKey: .file)
+        thumb = try c.decode(FeedThumb.self, forKey: .thumb)
+        clip = try c.decodeIfPresent(ClipInfo.self, forKey: .clip)
+        preview = try c.decodeIfPresent(LowDataClip.self, forKey: .preview)
+        previous = try c.decodeIfPresent([FeedRevision].self, forKey: .previous) ?? []
+    }
+
+    /// Every render the feed lists, newest first, the current one first.
+    public var revisions: [FeedRevision] {
+        let current = FeedRevision(revision: revision, created: created, file: file, thumb: thumb)
+        return ([current] + previous).sorted { $0.revision > $1.revision }
+    }
+
+    /// The pair Compare opens on: the render before the current one, then the
+    /// current one. nil when the feed lists no earlier render.
+    public var defaultComparison: (before: FeedRevision, after: FeedRevision)? {
+        let all = revisions
+        return all.count >= 2 ? (all[1], all[0]) : nil
+    }
+}
+
+/// One sheet or one shot, as the grid shows it: a cover, and the pages inside.
 public struct FeedItem: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String
     public var kind: ItemKind
@@ -79,17 +158,17 @@ public struct FeedItem: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var subject: String?
     public var tags: [String]
     public var created: Date
+    /// Rises whenever anything in the item changes; "new" hangs on it.
     public var revision: Int
-    public var file: FeedFile
     public var thumb: FeedThumb
-    public var clip: ClipInfo?
-    public var captions: String?
-    public var previous: [FeedRevision]
+    /// A sheet's pictures; a shot's clips (the first is the shot, the rest variants).
+    public var pages: [FeedPage]
+    /// A shot's still frames.
+    public var stills: [FeedPage]
 
     public init(
         id: String, kind: ItemKind, title: String, subject: String? = nil, tags: [String] = [],
-        created: Date, revision: Int, file: FeedFile, thumb: FeedThumb, clip: ClipInfo? = nil,
-        captions: String? = nil, previous: [FeedRevision] = []
+        created: Date, revision: Int, thumb: FeedThumb, pages: [FeedPage], stills: [FeedPage] = []
     ) {
         self.id = id
         self.kind = kind
@@ -98,28 +177,13 @@ public struct FeedItem: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.tags = tags
         self.created = created
         self.revision = revision
-        self.file = file
         self.thumb = thumb
-        self.clip = clip
-        self.captions = captions
-        self.previous = previous
-    }
-
-    /// Every revision the feed lists, newest first, the current one first.
-    public var revisions: [FeedRevision] {
-        let current = FeedRevision(revision: revision, created: created, file: file, thumb: thumb)
-        return ([current] + previous).sorted { $0.revision > $1.revision }
-    }
-
-    /// The pair Compare opens on: the revision before the current one, then the
-    /// current one. nil when the feed lists no earlier revision.
-    public var defaultComparison: (before: FeedRevision, after: FeedRevision)? {
-        let all = revisions
-        return all.count >= 2 ? (all[1], all[0]) : nil
+        self.pages = pages
+        self.stills = stills
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, title, subject, tags, created, revision, file, thumb, clip, captions, previous
+        case id, kind, title, subject, tags, created, revision, thumb, pages, stills
     }
 
     public init(from decoder: Decoder) throws {
@@ -131,18 +195,22 @@ public struct FeedItem: Codable, Equatable, Hashable, Identifiable, Sendable {
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
         created = try c.decode(Date.self, forKey: .created)
         revision = try c.decode(Int.self, forKey: .revision)
-        file = try c.decode(FeedFile.self, forKey: .file)
         thumb = try c.decode(FeedThumb.self, forKey: .thumb)
-        clip = try c.decodeIfPresent(ClipInfo.self, forKey: .clip)
-        captions = try c.decodeIfPresent(String.self, forKey: .captions)
-        previous = try c.decodeIfPresent([FeedRevision].self, forKey: .previous) ?? []
+        pages = try c.decode([FeedPage].self, forKey: .pages)
+        stills = try c.decodeIfPresent([FeedPage].self, forKey: .stills) ?? []
     }
+
+    /// Every page and still: what a "keep on this phone" covers.
+    public var allPages: [FeedPage] { pages + stills }
+
+    /// Whether the grid should go straight to the viewer: one page, nothing else.
+    public var isSinglePage: Bool { pages.count == 1 && stills.isEmpty }
 }
 
 /// The feed's `index.json`.
 public struct FeedIndex: Equatable, Sendable {
     /// The one version of the contract this app reads.
-    public static let supportedVersion = 1
+    public static let supportedVersion = 2
 
     public var version: Int
     public var generated: Date

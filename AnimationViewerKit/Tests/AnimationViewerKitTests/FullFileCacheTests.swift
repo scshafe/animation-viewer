@@ -128,4 +128,25 @@ final class FullFileCacheTests: XCTestCase {
         _ = try await assets.fullFile(base: base, path: "other", limit: 100)
         XCTAssertEqual(pinned.keys(), ["kept"], "the limit applies to the cache, not to pinned files")
     }
+
+    func testAReRenderedFileIsFetchedAgainBecauseItsVersionChanged() async throws {
+        let (files, dir) = makeCache()
+        let client = StubClient([.response(FeedResponse(status: 200, data: Data([1]))),
+                                 .response(FeedResponse(status: 200, data: Data([2])))])
+        let assets = FeedAssets(client: client, thumbnails: FileCache(directory: dir.appendingPathComponent("t")),
+                                files: files)
+        let base = try XCTUnwrap(URL(string: "https://feed.example/"))
+        func file(_ version: String) -> FeedFile {
+            FeedFile(path: "catalogue/a/p.png", type: "image/png", bytes: 1, width: 1, height: 1, version: version)
+        }
+        let first = try await assets.fullFile(base: base, file: file("v1"), limit: 100)
+        let again = try await assets.fullFile(base: base, file: file("v1"), limit: 100)
+        let rerendered = try await assets.fullFile(base: base, file: file("v2"), limit: 100)
+        XCTAssertEqual(first, again)
+        XCTAssertEqual(client.requests.count, 2, "same version: saved copy; new version: fetched again")
+        XCTAssertEqual(try Data(contentsOf: rerendered), Data([2]))
+        XCTAssertEqual(client.requests.map { $0.url.absoluteString },
+                       ["https://feed.example/catalogue/a/p.png", "https://feed.example/catalogue/a/p.png"],
+                       "the request is for the plain path; the version only names the saved copy")
+    }
 }

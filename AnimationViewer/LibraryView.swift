@@ -21,6 +21,7 @@ struct LibraryTab: View {
     let kind: ItemKind
     @State private var showingSettings = false
     @State private var viewing: ViewerStart?
+    @State private var opened: FeedItem?
     @State private var query = LibraryQuery()
 
     private let columns = [GridItem(.adaptive(minimum: 110), spacing: 8)]
@@ -29,17 +30,19 @@ struct LibraryTab: View {
     var body: some View {
         NavigationStack {
             let sections = Library.sections(model.items, kind: kind, query: query, isNew: model.isNew)
-            let ordered = sections.flatMap(\.items)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16, pinnedViews: []) {
                     ForEach(sections) { section in
-                        sectionHeader(section)
+                        if !(sections.count == 1 && section.title == "Ungrouped") { sectionHeader(section) }
                         LazyVGrid(columns: columns, spacing: 8) {
                             ForEach(section.items) { item in
-                                Button {
-                                    viewing = ViewerStart(items: ordered, id: item.id)
-                                } label: {
-                                    ThumbnailView(item: item)
+                                Button { open(item) } label: {
+                                    ThumbnailView(
+                                        thumb: item.thumb, isNew: model.isNew(item),
+                                        pinned: model.isPinnedAny(item),
+                                        duration: item.kind == .shot ? item.pages.first?.clip?.duration : nil,
+                                        pageCount: item.allPages.count,
+                                        unavailable: model.offline && !model.hasAnyFile(item))
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel(item.title)
@@ -64,13 +67,24 @@ struct LibraryTab: View {
                 }
             }
             .sheet(isPresented: $showingSettings) { SettingsView() }
+            .navigationDestination(item: $opened) { ItemPagesView(item: $0) }
             .fullScreenCover(item: $viewing) { start in
-                if kind == .sheet {
-                    SheetViewerView(items: start.items, startID: start.id)
+                if start.video {
+                    ShotViewerView(pages: start.pages, startID: start.id)
                 } else {
-                    ShotViewerView(items: start.items, startID: start.id)
+                    SheetViewerView(pages: start.pages, startID: start.id)
                 }
             }
+        }
+    }
+
+    /// A single picture or clip opens at once; a folder opens its pages.
+    private func open(_ item: FeedItem) {
+        model.markSeen(item)
+        if item.isSinglePage {
+            viewing = ViewerStart(pages: item.pages, id: item.pages[0].id, video: item.kind == .shot)
+        } else {
+            opened = item
         }
     }
 
@@ -122,8 +136,69 @@ struct LibraryTab: View {
 }
 
 struct ViewerStart: Identifiable {
-    let items: [FeedItem]
+    let pages: [FeedPage]
     let id: String
+    /// Clips (the shot viewer) rather than pictures (the sheet viewer).
+    let video: Bool
+}
+
+/// What is inside a sheet or a shot: its pages (a shot's clips and stills).
+struct ItemPagesView: View {
+    @Environment(AppModel.self) private var model
+    let item: FeedItem
+    @State private var viewing: ViewerStart?
+
+    private let columns = [GridItem(.adaptive(minimum: 110), spacing: 8)]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                section(item.kind == .shot ? "Clips" : nil, item.pages, video: item.kind == .shot)
+                if !item.stills.isEmpty { section("Frames", item.stills, video: false) }
+            }
+            .padding(.vertical)
+        }
+        .navigationTitle(item.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(model.isPinnedAll(item) ? "Unpin all" : "Keep all on this phone",
+                       systemImage: model.isPinnedAll(item) ? "pin.fill" : "pin") {
+                    Task { await model.togglePinAll(item) }
+                }
+            }
+        }
+        .onAppear { model.markSeen(item) }
+        .fullScreenCover(item: $viewing) { start in
+            if start.video {
+                ShotViewerView(pages: start.pages, startID: start.id)
+            } else {
+                SheetViewerView(pages: start.pages, startID: start.id)
+            }
+        }
+    }
+
+    private func section(_ title: String?, _ pages: [FeedPage], video: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let title { Text(title).font(.headline).padding(.horizontal) }
+            LazyVGrid(columns: columns, spacing: 12) {
+                ForEach(pages) { page in
+                    Button { viewing = ViewerStart(pages: pages, id: page.id, video: video) } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ThumbnailView(
+                                thumb: page.thumb, isNew: false, pinned: model.isPinned(page),
+                                duration: page.clip?.duration, pageCount: 1,
+                                unavailable: model.offline && !model.hasFile(page))
+                            Text(page.title).font(.caption).lineLimit(1)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(page.title)
+                }
+            }
+            .padding(.horizontal)
+        }
+    }
 }
 
 private struct BannerView: View {
@@ -139,10 +214,19 @@ private struct BannerView: View {
     }
 }
 
-/// A thumbnail from the cache or the feed, at the item's own proportions.
+/// A thumbnail from the cache or the feed, at its own proportions, with the
+/// marks the grids share.
 struct ThumbnailView: View {
     @Environment(AppModel.self) private var model
-    let item: FeedItem
+    let thumb: FeedThumb
+    var isNew = false
+    var pinned = false
+    /// A clip's length, for a play badge.
+    var duration: Double?
+    /// How many pictures or clips are inside; shown when more than one.
+    var pageCount = 1
+    /// Out of reach: the feed isn't answering and nothing of it is saved.
+    var unavailable = false
     @State private var image: UIImage?
 
     var body: some View {
@@ -154,17 +238,17 @@ struct ThumbnailView: View {
                 ProgressView()
             }
         }
-        .aspectRatio(CGFloat(item.thumb.width) / CGFloat(max(item.thumb.height, 1)), contentMode: .fit)
+        .aspectRatio(CGFloat(thumb.width) / CGFloat(max(thumb.height, 1)), contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .overlay(alignment: .topLeading) {
-            if model.isPinned(item) {
+            if pinned {
                 Image(systemName: "pin.fill").font(.caption2)
                     .padding(4).background(.regularMaterial, in: Circle()).padding(4)
                     .accessibilityLabel("Kept on this phone")
             }
         }
         .overlay(alignment: .topTrailing) {
-            if model.isNew(item) {
+            if isNew {
                 Circle().fill(.tint).frame(width: 12, height: 12)
                     .overlay(Circle().stroke(.background, lineWidth: 2))
                     .padding(6)
@@ -172,17 +256,14 @@ struct ThumbnailView: View {
             }
         }
         .overlay(alignment: .bottomLeading) {
-            if item.kind == .shot, let clip = item.clip {
-                Label(Timecode.short(seconds: clip.duration), systemImage: "play.fill")
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(.regularMaterial, in: Capsule())
-                    .padding(4)
+            if let duration {
+                badge(Timecode.short(seconds: duration), systemImage: "play.fill")
+            } else if pageCount > 1 {
+                badge("\(pageCount)", systemImage: "square.stack")
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            // Out of reach: the feed isn't answering and this sheet isn't saved.
-            if model.offline, !model.hasFile(item) {
+            if unavailable {
                 Image(systemName: "icloud.slash")
                     .font(.caption)
                     .padding(4)
@@ -191,10 +272,18 @@ struct ThumbnailView: View {
                     .accessibilityLabel("Not available offline")
             }
         }
-        .task(id: item.thumb.path) {
+        .task(id: thumb.path) {
             guard let base = model.base,
-                  let data = try? await model.assets.thumbnail(base: base, path: item.thumb.path) else { return }
+                  let data = try? await model.assets.thumbnail(base: base, path: thumb.path) else { return }
             image = UIImage(data: data)
         }
+    }
+
+    private func badge(_ text: String, systemImage: String) -> some View {
+        Label(text, systemImage: systemImage)
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(.regularMaterial, in: Capsule())
+            .padding(4)
     }
 }

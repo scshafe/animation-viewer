@@ -93,11 +93,11 @@ class UrlFeed:
             sample = next((i for i in items if i["kind"] == kind), None)
             if sample is None:
                 continue
-            status, headers, body = self.req(sample["file"]["path"], "GET", {"Range": "bytes=0-15"})
+            status, headers, body = self.req(sample["pages"][0]["file"]["path"], "GET", {"Range": "bytes=0-15"})
             check(f"{kind} files answer Range with 206",
                   status == 206 and "Content-Range" in headers and len(body) == 16)
-        status, headers, _ = self.req(items[0]["thumb"]["path"], "HEAD") if items else (None, {}, b"")
         if items:
+            status, headers, _ = self.req(items[0]["thumb"]["path"], "HEAD")
             check("thumbnails have ETag or Last-Modified",
                   "ETag" in headers or "Last-Modified" in headers)
 
@@ -123,23 +123,24 @@ def main(argv=None):
         return 1
     items = [i for i in doc["items"] if i["kind"] in feedlib.KINDS]
     sheets = sum(1 for i in items if i["kind"] == "sheet")
-    print(f"info {sheets} sheets, {len(items) - sheets} shots, "
-          f"{sum(len(i.get('previous') or []) for i in items)} previous revisions")
+    pages = sum(len(i["pages"]) + len(i.get("stills") or []) for i in items)
+    previous = sum(len(p.get("previous") or []) for i in items for p in i["pages"] + (i.get("stills") or []))
+    print(f"info {sheets} sheets, {len(items) - sheets} shots, {pages} pages, {previous} previous renders")
 
     refs = list(feedlib.all_refs(doc))
     missing = mismatched = 0
-    for what, ref, _kind in refs:
+    for what, ref, _video in refs:
         size, ok = feed.exists_size(ref["path"])
         if not ok:
             missing += 1
-        elif what in ("file", "thumb") and size is not None and size != ref.get("bytes", size) :
+        elif what == "file" and size is not None and size != ref.get("bytes", size):
             mismatched += 1
     check("every listed file and thumbnail exists", missing == 0, f"{missing} missing of {len(refs)}" if missing else "")
     check("listed sizes match the files", mismatched == 0, f"{mismatched} differ" if mismatched else "")
 
     slow = 0
-    shots = [(r, k) for w, r, k in refs if w == "file" and k == "shot"]
-    for ref, _ in shots:
+    shots = [r for w, r, video in refs if w == "file" and video]
+    for ref in shots:
         if feed.faststart(ref["path"]) is not True:
             slow += 1
     check("every clip is fast-start (moov before mdat)", slow == 0, f"{slow} of {len(shots)} are not" if slow else "")

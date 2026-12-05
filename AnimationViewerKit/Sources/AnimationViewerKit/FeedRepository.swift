@@ -170,13 +170,22 @@ public struct FeedAssets: Sendable {
 
     /// A full file on the phone: the saved copy if there is one (it opens off
     /// the tailnet), else downloaded and saved, then the least recently used
-    /// files are removed to stay within `limit` bytes.
+    /// files are removed to stay within `limit` bytes. Saved under the file's
+    /// path and version, so a re-render in place is fetched again.
+    public func fullFile(base: URL, file: FeedFile, limit: Int64) async throws -> URL {
+        try await fullFile(base: base, path: file.path, key: file.cacheKey, limit: limit)
+    }
+
     public func fullFile(base: URL, path: String, limit: Int64) async throws -> URL {
-        if let kept = pinned?.url(forKey: path) { return kept }
-        if let saved = files.url(forKey: path) { return saved }
+        try await fullFile(base: base, path: path, key: path, limit: limit)
+    }
+
+    private func fullFile(base: URL, path: String, key: String, limit: Int64) async throws -> URL {
+        if let kept = pinned?.url(forKey: key) { return kept }
+        if let saved = files.url(forKey: key) { return saved }
         let data = try await fetch(base: base, path: path)
-        let url = try files.store(data, forKey: path)
-        files.evict(toLimit: limit, keeping: path)
+        let url = try files.store(data, forKey: key)
+        files.evict(toLimit: limit, keeping: key)
         return url
     }
 

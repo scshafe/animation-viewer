@@ -5,26 +5,26 @@ import SwiftUI
 /// sheet in the grid's order. Only the page on screen downloads its file.
 struct SheetViewerView: View {
     @Environment(AppModel.self) private var model
-    let items: [FeedItem]
+    let pages: [FeedPage]
     @State private var selection: String
     @State private var showingInfo = false
-    @State private var comparing: FeedItem?
+    @State private var comparing: FeedPage?
     @Environment(\.dismiss) private var dismiss
 
-    init(items: [FeedItem], startID: String) {
-        self.items = items
+    init(pages: [FeedPage], startID: String) {
+        self.pages = pages
         _selection = State(initialValue: startID)
     }
 
-    private var current: FeedItem? { items.first { $0.id == selection } }
+    private var current: FeedPage? { pages.first { $0.id == selection } }
 
     var body: some View {
         ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
             TabView(selection: $selection) {
-                ForEach(items) { item in
-                    SheetPage(item: item, isCurrent: item.id == selection)
-                        .tag(item.id)
+                ForEach(pages) { page in
+                    SheetPage(page: page, isCurrent: page.id == selection)
+                        .tag(page.id)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
@@ -49,16 +49,16 @@ struct SheetViewerView: View {
             .padding()
         }
         .preferredColorScheme(.dark)
-        .fullScreenCover(item: $comparing) { CompareSheetView(item: $0) }
+        .fullScreenCover(item: $comparing) { CompareSheetView(page: $0) }
         .sheet(isPresented: $showingInfo) {
-            if let current { SheetInfoView(item: current).presentationDetents([.medium]) }
+            if let current { SheetInfoView(page: current).presentationDetents([.medium]) }
         }
     }
 }
 
 private struct SheetPage: View {
     @Environment(AppModel.self) private var model
-    let item: FeedItem
+    let page: FeedPage
     let isCurrent: Bool
     @State private var thumbnail: UIImage?
     @State private var sheet: LoadedSheet?
@@ -84,22 +84,21 @@ private struct SheetPage: View {
                 }
             }
         }
-        .task(id: item.thumb.path) {
+        .task(id: page.thumb.path) {
             guard let base = model.base,
-                  let data = try? await model.assets.thumbnail(base: base, path: item.thumb.path) else { return }
+                  let data = try? await model.assets.thumbnail(base: base, path: page.thumb.path) else { return }
             thumbnail = UIImage(data: data)
         }
         .task(id: isCurrent) {
-            if isCurrent { model.markSeen(item) }
             if isCurrent, sheet == nil { await load() }
         }
     }
 
     private func load() async {
         failure = nil
-        guard let url = await model.fullFile(for: item) else {
+        guard let url = await model.fullFile(for: page) else {
             if !Task.isCancelled {
-                failure = model.hasFile(item)
+                failure = model.hasFile(page)
                     ? "Couldn't open this sheet"
                     : "Not on this phone, and the feed can't be reached. Check that this phone is on the tailnet."
             }
@@ -118,17 +117,16 @@ private struct SheetPage: View {
 }
 
 private struct SheetInfoView: View {
-    let item: FeedItem
+    let page: FeedPage
 
     var body: some View {
         NavigationStack {
             List {
-                LabeledContent("Title", value: item.title)
-                if let subject = item.subject { LabeledContent("Subject", value: subject) }
-                LabeledContent("Added", value: item.created.formatted(date: .abbreviated, time: .shortened))
-                LabeledContent("Revision", value: "\(item.revision)")
-                LabeledContent("Pixels", value: "\(item.file.width) × \(item.file.height)")
-                LabeledContent("Size", value: ByteCountFormatter.string(fromByteCount: item.file.bytes, countStyle: .file))
+                LabeledContent("Title", value: page.title)
+                LabeledContent("Added", value: page.created.formatted(date: .abbreviated, time: .shortened))
+                LabeledContent("Revision", value: "\(page.revision)")
+                LabeledContent("Pixels", value: "\(page.file.width) × \(page.file.height)")
+                LabeledContent("Size", value: ByteCountFormatter.string(fromByteCount: page.file.bytes, countStyle: .file))
             }
             .navigationTitle("Sheet")
             .navigationBarTitleDisplayMode(.inline)

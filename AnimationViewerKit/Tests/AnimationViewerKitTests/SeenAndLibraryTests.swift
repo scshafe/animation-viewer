@@ -4,12 +4,8 @@ import XCTest
 final class SeenAndLibraryTests: XCTestCase {
     private func item(_ id: String, _ kind: ItemKind = .sheet, subject: String? = nil, tags: [String] = [],
                       title: String? = nil, day: Int = 1, hour: Int = 0, revision: Int = 1) -> FeedItem {
-        FeedItem(
-            id: id, kind: kind, title: title ?? id, subject: subject, tags: tags,
-            created: Date(timeIntervalSince1970: Double(day) * 86_400 + Double(hour) * 3_600),
-            revision: revision,
-            file: FeedFile(path: "f/\(id)", type: "image/png", bytes: 1, width: 1, height: 1),
-            thumb: FeedThumb(path: "t/\(id)", width: 1, height: 1))
+        TestItems.item(id, kind, subject: subject, tags: tags, title: title, day: day, hour: hour,
+                       revision: revision)
     }
 
     private var utc: Calendar {
