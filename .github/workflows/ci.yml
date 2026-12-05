@@ -78,6 +78,6 @@ jobs:
       - name: Phone install script, unsigned check
         run: ./scripts/phone-install.sh --check --no-pull --jobs 4
       - name: What SceneKit finds in the placeholder 3D model
-        run: swift AnimationViewerKit/Scripts/inspect-model.swift AnimationViewer/Prototype/placeholder-figure_swing.usdz || echo "inspect step failed"
+        run: swift AnimationViewerKit/Scripts/inspect-model.swift AnimationViewer/Prototype/placeholder-figure_swing.usdz
       - name: The prototype's files are in the built app
         run: find "$HOME/Library/Developer/Xcode/DerivedData" -name 'placeholder-figure_swing.*' -o -name 'default.metallib' | sort

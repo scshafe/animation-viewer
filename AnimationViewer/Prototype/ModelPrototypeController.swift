@@ -1,6 +1,7 @@
 import AnimationViewerKit
 import Observation
 import SceneKit
+import simd
 import UIKit
 
 // THROWAWAY PROTOTYPE (docs/design-3d.md, milestone 0). Lives on the branch
@@ -10,7 +11,7 @@ enum PrototypeOutline: String, CaseIterable, Identifiable {
     case none = "None"
     case fileShell = "File's shell, one-sided"
     case fileShellFlipped = "File's shell, other side"
-    case appPass = "App pass (screen)"
+    case appHull = "App hull (constant screen width)"
     var id: String { rawValue }
 }
 
@@ -34,7 +35,9 @@ final class ModelPrototypeController: NSObject, PlaybackControlling {
     var shading: PrototypeShading = .asFile { didSet { restyle() } }
     var showGround = true { didSet { applyGround() } }
     var linearColours = true { didSet { restyle() } }
-    var lineWidth: Double = 3 { didSet { updateTechnique() } }
+    var lightFixedToView = true { didSet { updateLight() } }
+    var shellNormalsInward = true { didSet { restyle() } }
+    var lineWidth: Double = 3
     private(set) var clock = ModelClock(duration: 0)
 
     @ObservationIgnored private weak var view: SCNView?
@@ -47,7 +50,8 @@ final class ModelPrototypeController: NSObject, PlaybackControlling {
     @ObservationIgnored private var players: [SCNAnimationPlayer] = []
     @ObservationIgnored private var link: CADisplayLink?
     @ObservationIgnored private var wasPlaying = false
-    @ObservationIgnored private var techniqueNote = ""
+    @ObservationIgnored private var toonMaterials: [SCNMaterial] = []
+    @ObservationIgnored private var hullMaterials: [SCNMaterial] = []
 
     private struct Entry {
         let node: SCNNode
@@ -85,9 +89,9 @@ final class ModelPrototypeController: NSObject, PlaybackControlling {
             status = "The bundled placeholder is missing from the app."
             return
         }
-        let sidecar = Bundle.main.url(forResource: "placeholder-figure_swing", withExtension: "json")
+        let sidecar = Bundle.main.url(forResource: "look", withExtension: "json")
             .flatMap { try? Data(contentsOf: $0) }
-        install(modelAt: usdz, sidecar: sidecar, source: "bundled placeholder")
+        install(modelAt: usdz, sidecar: sidecar, sidecarName: "look.json", source: "bundled placeholder")
     }
 
     /// Downloads the typed address (never shown back or stored) and its sidecar.
@@ -111,19 +115,28 @@ final class ModelPrototypeController: NSObject, PlaybackControlling {
             let local = FileManager.default.temporaryDirectory.appendingPathComponent("prototype-model.usdz")
             try? FileManager.default.removeItem(at: local)
             try FileManager.default.moveItem(at: temp, to: local)
+            // The sidecar is look.json in the model's folder; <model>.json is tried first.
             var sidecar: Data?
-            let sidecarURL = url.deletingPathExtension().appendingPathExtension("json")
-            if let (data, reply) = try? await URLSession.shared.data(from: sidecarURL),
-               (reply as? HTTPURLResponse)?.statusCode == 200 {
-                sidecar = data
+            var sidecarName: String?
+            let candidates = [
+                url.deletingPathExtension().appendingPathExtension("json"),
+                url.deletingLastPathComponent().appendingPathComponent("look.json"),
+            ]
+            for candidate in candidates {
+                if let (data, reply) = try? await URLSession.shared.data(from: candidate),
+                   (reply as? HTTPURLResponse)?.statusCode == 200 {
+                    sidecar = data
+                    sidecarName = candidate.lastPathComponent == "look.json" ? "look.json" : "<model>.json"
+                    break
+                }
             }
-            install(modelAt: local, sidecar: sidecar, source: "downloaded model")
+            install(modelAt: local, sidecar: sidecar, sidecarName: sidecarName, source: "downloaded model")
         } catch {
             status = "Could not load it (error \((error as NSError).code))."
         }
     }
 
-    private func install(modelAt url: URL, sidecar: Data?, source: String) {
+    private func install(modelAt url: URL, sidecar: Data?, sidecarName: String? = nil, source: String) {
         let loaded: SCNScene
         do {
             loaded = try SCNScene(url: url, options: nil)
@@ -136,7 +149,14 @@ final class ModelPrototypeController: NSObject, PlaybackControlling {
         scene = loaded
         var lines: [String] = []
         lines.append("source: \(source)")
-        lines.append(sidecar == nil ? "sidecar: none found beside it" : "sidecar: read (\(look.materials.count) material tones)")
+        if sidecar == nil {
+            lines.append("sidecar: none found (tried <model>.json, then look.json)")
+        } else {
+            lines.append("sidecar: \(sidecarName ?? "?") read, \(look.materials.count) material tones, "
+                + "shell width \(look.shellWidth.map { String($0) } ?? "not given"), switch \(look.threshold)")
+            if let style = look.style { lines.append("style: \(style)") }
+            if let note = look.note { lines.append("note: \(note)") }
+        }
         inspect(loaded, into: &lines)
         buildCamera(in: loaded, lines: &lines)
         found = lines
@@ -276,7 +296,10 @@ final class ModelPrototypeController: NSObject, PlaybackControlling {
     }
 
     @objc private func tick(_ link: CADisplayLink) {
-        guard !players.isEmpty, let view else { return }
+        guard let view else { return }
+        if !lightFixedToView { updateLight() }
+        if outline == .appHull { updateHull() }
+        guard !players.isEmpty else { return }
         if clock.playing { clock.advance(by: link.duration) }
         // Set every frame, so SceneKit's own clock cannot move the pose.
         view.sceneTime = clock.time
@@ -293,14 +316,17 @@ final class ModelPrototypeController: NSObject, PlaybackControlling {
 
     private func restyle() {
         guard let view, let scene else { return }
+        toonMaterials = []
+        hullMaterials = []
         for entry in entries {
             entry.node.geometry?.materials = entry.originals.map { styled($0, ground: entry.isGround) }
         }
         let page = pageColor()
         scene.background.contents = page
         view.backgroundColor = page
-        view.technique = outline == .appPass ? makeTechnique() : nil
         applyGround()
+        updateLight()
+        updateHull()
     }
 
     private func applyGround() {
@@ -318,7 +344,15 @@ final class ModelPrototypeController: NSObject, PlaybackControlling {
             case .fileShellFlipped:
                 material.isDoubleSided = false
                 material.cullMode = .front
-            case .none, .appPass:
+            case .appHull:
+                material.isDoubleSided = false
+                material.cullMode = .back
+                material.shaderModifiers = [.geometry: Self.hullSource]
+                material.setValue(Float(look.shellWidth ?? 0), forKey: "fileWidth")
+                material.setValue(Float(shellNormalsInward ? -1 : 1), forKey: "outwardSign")
+                material.setValue(Float(0), forKey: "worldPerDepth")
+                hullMaterials.append(material)
+            case .none:
                 material.colorBufferWriteMask = []
                 material.writesToDepthBuffer = false
             }
@@ -356,8 +390,46 @@ final class ModelPrototypeController: NSObject, PlaybackControlling {
         material.setValue(vector(tones.light), forKey: "lightTone")
         material.setValue(vector(tones.shade), forKey: "shadeTone")
         material.setValue(SCNVector3(light[0], light[1], light[2]), forKey: "lightDir")
-        material.setValue(Float(look.threshold), forKey: "switchPoint")
+        material.setValue(Float(tones.switchPoint ?? look.threshold), forKey: "switchPoint")
+        toonMaterials.append(material)
     }
+
+    /// The light in view space: as given when "fixed to the view", else the
+    /// given direction is taken as a world direction and turned by the camera.
+    private func updateLight() {
+        guard !toonMaterials.isEmpty else { return }
+        var light = SIMD3<Float>(look.unitLight.map { Float($0) })
+        if !lightFixedToView, let camera = view?.pointOfView?.presentation {
+            let m = camera.simdWorldTransform
+            let x = SIMD3<Float>(m.columns.0.x, m.columns.0.y, m.columns.0.z)
+            let y = SIMD3<Float>(m.columns.1.x, m.columns.1.y, m.columns.1.z)
+            let z = SIMD3<Float>(m.columns.2.x, m.columns.2.y, m.columns.2.z)
+            light = SIMD3<Float>(simd_dot(x, light), simd_dot(y, light), simd_dot(z, light))
+        }
+        for material in toonMaterials {
+            material.setValue(SCNVector3(light.x, light.y, light.z), forKey: "lightDir")
+        }
+    }
+
+    /// World units of shell growth per metre of view depth, for `lineWidth` points.
+    private func updateHull() {
+        guard !hullMaterials.isEmpty, let view, let camera = view.pointOfView?.camera, view.bounds.height > 0 else { return }
+        let tanHalf = Float(tan(camera.fieldOfView * .pi / 360))
+        let perDepth = 2 * tanHalf * Float(lineWidth) / Float(view.bounds.height)
+        for material in hullMaterials { material.setValue(perDepth, forKey: "worldPerDepth") }
+    }
+
+    private static let hullSource = """
+    #pragma arguments
+    float worldPerDepth;
+    float fileWidth;
+    float outwardSign;
+    #pragma body
+    float4 viewPosition = scn_node.modelViewTransform * _geometry.position;
+    float depth = max(-viewPosition.z, 0.001);
+    float3 outward = normalize(_geometry.normal) * outwardSign;
+    _geometry.position.xyz += outward * (worldPerDepth * depth - fileWidth);
+    """
 
     /// The flat colour a material carries (emission first, as the library writes
     /// it), or nil when it is a picture.
@@ -379,45 +451,4 @@ final class ModelPrototypeController: NSObject, PlaybackControlling {
         }
         return nil
     }
-
-    // MARK: The app's outline pass
-
-    private func makeTechnique() -> SCNTechnique? {
-        let description: [String: Any] = [
-            "passes": [
-                "outline": [
-                    "draw": "DRAW_QUAD",
-                    "program": "outlineProgram",
-                    "inputs": ["colorSampler": "COLOR", "radius": "radiusSymbol", "outlineColor": "outlineColorSymbol"],
-                    "outputs": ["color": "COLOR"],
-                ],
-            ],
-            "sequence": ["outline"],
-            "symbols": [
-                "radiusSymbol": ["type": "float"],
-                "outlineColorSymbol": ["type": "vec4"],
-            ],
-            "programs": ["outlineProgram": ["vertexShader": "outlineVertex", "fragmentShader": "outlineFragment"]],
-        ]
-        guard let technique = SCNTechnique(dictionary: description) else {
-            techniqueNote = "app pass: SceneKit refused the technique description"
-            return nil
-        }
-        techniqueNote = "app pass: technique created"
-        let ink = look.outlineColor
-        technique.setObject(NSNumber(value: Float(lineWidth) * Float(view?.contentScaleFactor ?? 3)),
-                            forKeyedSubscript: "radiusSymbol" as NSString)
-        technique.setObject(NSValue(scnVector4: SCNVector4(Float(ink.red), Float(ink.green), Float(ink.blue), 1)),
-                            forKeyedSubscript: "outlineColorSymbol" as NSString)
-        return technique
-    }
-
-    private func updateTechnique() {
-        guard outline == .appPass, let technique = view?.technique else { return }
-        technique.setObject(NSNumber(value: Float(lineWidth) * Float(view?.contentScaleFactor ?? 3)),
-                            forKeyedSubscript: "radiusSymbol" as NSString)
-    }
-
-    /// One line for the screen about the app pass.
-    var passNote: String { outline == .appPass ? techniqueNote : "" }
 }

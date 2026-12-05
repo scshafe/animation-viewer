@@ -12,6 +12,25 @@ public struct ModelColor: Equatable, Sendable {
         self.blue = blue
     }
 
+    /// `[r, g, b]` as floats from 0 to 1, as the library's `look.json` writes them.
+    public init?(triple: [Double]) {
+        guard triple.count == 3, triple.allSatisfy({ $0.isFinite && $0 >= 0 && $0 <= 1 }) else { return nil }
+        self.init(red: triple[0], green: triple[1], blue: triple[2])
+    }
+
+    /// A colour as the sidecar may write it: a triple or a hex string.
+    public init?(any value: Any?) {
+        if let text = value as? String {
+            self.init(hex: text)
+        } else if let numbers = value as? [Any] {
+            let triple = numbers.compactMap { ($0 as? NSNumber)?.doubleValue }
+            guard triple.count == numbers.count else { return nil }
+            self.init(triple: triple)
+        } else {
+            return nil
+        }
+    }
+
     /// "#e8b04a" or "e8b04a"; nil for anything else.
     public init?(hex: String) {
         var text = hex.trimmingCharacters(in: .whitespaces)
@@ -28,33 +47,44 @@ public struct ModelColor: Equatable, Sendable {
     }
 }
 
-/// The two flat tones of one material: the lit one and the shaded one.
+/// The two flat tones of one material: the lit one and the shaded one, and
+/// where the shade starts when the material has its own switch point.
 public struct ModelTones: Equatable, Sendable {
     public var light: ModelColor
     public var shade: ModelColor
+    public var switchPoint: Double?
 
-    public init(light: ModelColor, shade: ModelColor) {
+    public init(light: ModelColor, shade: ModelColor, switchPoint: Double? = nil) {
         self.light = light
         self.shade = shade
+        self.switchPoint = switchPoint
     }
 }
 
 /// What the sidecar beside a model says about how to draw it (design-3d.md,
-/// part 7). Every field is optional and anything unknown is ignored: the real
-/// file's exact shape is still to be confirmed, so reading it never fails.
+/// part 7). Two shapes are read: the library's `look.json` (one per folder:
+/// `style`, `background`, `ground`, `outline_width`, `light_towards`,
+/// `light_dot_step`, `note`, `materials` with `base`, `shade`, `light_dot`) and
+/// the older guess (`page`, `light`, `switch`, `outline`, materials with
+/// `light` and `shade` as hex). Every field is optional and anything unknown is
+/// ignored, so reading never fails.
 public struct ModelLook: Equatable, Sendable {
     public var materials: [String: ModelTones] = [:]
-    /// Direction towards the light in view space: x right, y up, z to the viewer.
+    /// Direction towards the light; which space it is in is not yet confirmed.
     public var lightDirection: [Double] = ModelLook.defaultLight
-    /// normal · light at which the shade starts.
+    /// normal · light at which the shade starts, unless a material has its own.
     public var threshold: Double = 0.071
     public var page: ModelColor?
     public var ground: ModelColor?
-    /// Width of the app's outline, in points.
+    /// The shell's width in model units, when the file says.
+    public var shellWidth: Double?
+    /// Width of the app's own outline, in points.
     public var outlineWidth: Double = 3
     public var outlineColor: ModelColor = ModelColor(hex: "#14141a")!
     /// The shell's material name when it is not one of the usual ones.
     public var outlineMaterial: String?
+    public var style: String?
+    public var note: String?
 
     public static let defaultLight: [Double] = [-0.35, 0.55, 0.76]
     /// How much of a colour the shade keeps when the sidecar gives no shade.
@@ -68,24 +98,38 @@ public struct ModelLook: Equatable, Sendable {
         if let mats = object["materials"] as? [String: Any] {
             for (name, value) in mats {
                 guard let tones = value as? [String: Any],
-                      let light = (tones["light"] as? String).flatMap(ModelColor.init(hex:)) else { continue }
-                let shade = (tones["shade"] as? String).flatMap(ModelColor.init(hex:))
-                    ?? light.darkened(by: Self.derivedShade)
-                materials[name] = ModelTones(light: light, shade: shade)
+                      let light = ModelColor(any: tones["base"] ?? tones["light"]) else { continue }
+                let shade = ModelColor(any: tones["shade"]) ?? light.darkened(by: Self.derivedShade)
+                let dot = (tones["light_dot"] as? NSNumber)?.doubleValue
+                materials[name] = ModelTones(light: light, shade: shade,
+                                             switchPoint: dot.flatMap { $0.isFinite ? $0 : nil })
             }
         }
-        if let light = (object["light"] as? [Any])?.compactMap({ ($0 as? NSNumber)?.doubleValue }), light.count == 3,
-           light.contains(where: { $0 != 0 }) {
-            lightDirection = light
+        for key in ["light_towards", "light"] {
+            if let light = (object[key] as? [Any])?.compactMap({ ($0 as? NSNumber)?.doubleValue }), light.count == 3,
+               light.contains(where: { $0 != 0 }) {
+                lightDirection = light
+                break
+            }
         }
-        if let value = (object["switch"] as? NSNumber)?.doubleValue, value.isFinite { threshold = value }
-        page = (object["page"] as? String).flatMap(ModelColor.init(hex:))
-        ground = (object["ground"] as? String).flatMap(ModelColor.init(hex:))
+        for key in ["light_dot_step", "switch"] {
+            if let value = (object[key] as? NSNumber)?.doubleValue, value.isFinite {
+                threshold = value
+                break
+            }
+        }
+        page = ModelColor(any: object["background"] ?? object["page"])
+        ground = ModelColor(any: object["ground"])
+        if let width = (object["outline_width"] as? NSNumber)?.doubleValue, width.isFinite, width >= 0 {
+            shellWidth = width
+        }
+        style = object["style"] as? String
+        note = object["note"] as? String
         if let outline = object["outline"] as? [String: Any] {
             if let width = (outline["width"] as? NSNumber)?.doubleValue, width.isFinite, width >= 0 {
                 outlineWidth = min(width, 20)
             }
-            if let color = (outline["color"] as? String).flatMap(ModelColor.init(hex:)) { outlineColor = color }
+            if let color = ModelColor(any: outline["color"]) { outlineColor = color }
             outlineMaterial = outline["material"] as? String
         }
     }

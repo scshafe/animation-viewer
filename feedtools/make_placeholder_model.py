@@ -10,7 +10,7 @@ two-sided (as Blender's exporter does), and two ground parts.
     python3 feedtools/make_placeholder_model.py <outdir>
 
 writes placeholder-figure.usdz (rest pose), placeholder-figure_swing.usdz (the
-same with a 24 fps swing) and a sidecar .json beside each. Output is
+same with a 24 fps swing) and one look.json for the folder, as the library does. Output is
 deterministic, so a copy committed in the app can be compared with a fresh one.
 """
 import json
@@ -280,13 +280,19 @@ def build_usda(animated):
 
 
 def sidecar():
+    """The folder's look.json, in the shape the library writes."""
+    def triple(hex_color):
+        return [round(v, 4) for v in rgb(hex_color)]
     return {
-        "materials": {k: {"light": v[0], "shade": v[1]} for k, v in MATERIALS.items() if k != "Outline"},
-        "light": [-0.35, 0.55, 0.76],
-        "switch": 0.071,
-        "page": "#f2f2f7",
-        "ground": MATERIALS["Ground"][0],
-        "outline": {"width": 3.0, "color": MATERIALS["Outline"][0], "material": "Outline"},
+        "style": "placeholder flat two-tone",
+        "background": triple("#f2f2f7"),
+        "ground": triple(MATERIALS["Ground"][0]),
+        "outline_width": 0.015,
+        "light_towards": [-0.35, 0.55, 0.76],
+        "light_dot_step": 0.0714,
+        "note": "made by feedtools/make_placeholder_model.py",
+        "materials": {k: {"base": triple(v[0]), "shade": triple(v[1]), "light_dot": 0.0714}
+                      for k, v in MATERIALS.items() if k != "Outline"},
     }
 
 
@@ -314,8 +320,9 @@ def build(outdir):
     for suffix, animated in (("", False), ("_swing", True)):
         name = NAME + suffix
         write_usdz(out / f"{name}.usdz", f"{name}.usda", build_usda(animated).encode())
-        (out / f"{name}.json").write_text(json.dumps(sidecar(), indent=2, sort_keys=True) + "\n")
-        written += [out / f"{name}.usdz", out / f"{name}.json"]
+        written.append(out / f"{name}.usdz")
+    (out / "look.json").write_text(json.dumps(sidecar(), indent=2, sort_keys=True) + "\n")
+    written.append(out / "look.json")
     return written
 
 

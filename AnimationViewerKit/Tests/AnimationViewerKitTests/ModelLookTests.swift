@@ -36,6 +36,35 @@ final class ModelLookTests: XCTestCase {
         XCTAssertEqual(read.unitLight[2], 0.8)
     }
 
+    func testReadsTheLibrarysLookJson() {
+        let read = look("""
+        {"style": "flat two-tone", "background": [0.9, 0.9, 0.95], "ground": [0.5, 0.5, 0.5],
+         "outline_width": 0.012, "light_towards": [0, 3, 4], "light_dot_step": 0.0714, "note": "n",
+         "materials": {"Body": {"base": [1, 0.5, 0], "shade": [0.5, 0.25, 0], "light_dot": 0.1},
+                       "Head": {"base": [1, 1, 1]}, "Bad": {"base": [2, 0, 0]}}}
+        """)
+        XCTAssertEqual(read.style, "flat two-tone")
+        XCTAssertEqual(read.note, "n")
+        XCTAssertEqual(read.page, ModelColor(red: 0.9, green: 0.9, blue: 0.95))
+        XCTAssertEqual(read.ground, ModelColor(red: 0.5, green: 0.5, blue: 0.5))
+        XCTAssertEqual(read.shellWidth, 0.012)
+        XCTAssertEqual(read.threshold, 0.0714)
+        XCTAssertEqual(read.unitLight[2], 0.8)
+        XCTAssertEqual(read.materials["Body"]?.light, ModelColor(red: 1, green: 0.5, blue: 0))
+        XCTAssertEqual(read.materials["Body"]?.shade, ModelColor(red: 0.5, green: 0.25, blue: 0))
+        XCTAssertEqual(read.materials["Body"]?.switchPoint, 0.1)
+        XCTAssertNil(read.materials["Head"]?.switchPoint)
+        XCTAssertEqual(read.materials["Head"]?.shade, ModelColor(red: 0.68, green: 0.68, blue: 0.68))
+        XCTAssertNil(read.materials["Bad"])
+    }
+
+    func testColourTriplesMustBeInRange() {
+        XCTAssertNotNil(ModelColor(triple: [0, 0.5, 1]))
+        XCTAssertNil(ModelColor(triple: [0, 0.5, 1.5]))
+        XCTAssertNil(ModelColor(triple: [0, 0.5]))
+        XCTAssertNil(ModelColor(any: ["a", "b", "c"]))
+    }
+
     func testAMissingShadeIsDerivedAndBadValuesAreIgnored() {
         let read = look("""
         {"materials": {"Body": {"light": "#ffffff"}}, "light": [0, 0, 0], "outline": {"width": -1}}

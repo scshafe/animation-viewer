@@ -74,10 +74,11 @@ class PlaceholderModel(unittest.TestCase):
             self.assertLess(max(idx), points)
 
     def test_sidecar(self):
-        side = json.loads(self.files["placeholder-figure_swing.json"].read_text())
-        self.assertEqual(side["switch"], 0.071)
-        self.assertEqual(side["outline"]["material"], "Outline")
-        self.assertIn("Body", side["materials"])
+        side = json.loads(self.files["look.json"].read_text())
+        self.assertEqual(side["light_dot_step"], 0.0714)
+        self.assertEqual(len(side["background"]), 3)
+        self.assertEqual(set(side["materials"]["Body"]), {"base", "shade", "light_dot"})
+        self.assertNotIn("Outline", side["materials"])
 
     def test_deterministic_and_bundled_copy_matches(self):
         with tempfile.TemporaryDirectory() as other:
@@ -85,7 +86,7 @@ class PlaceholderModel(unittest.TestCase):
             for name, path in self.files.items():
                 self.assertEqual(path.read_bytes(), again[name].read_bytes(), name)
         bundled = ROOT / "AnimationViewer/Prototype"
-        for name in ("placeholder-figure_swing.usdz", "placeholder-figure_swing.json"):
+        for name in ("placeholder-figure_swing.usdz", "look.json"):
             self.assertEqual((bundled / name).read_bytes(), self.files[name].read_bytes(),
                              f"{name}: rerun feedtools/make_placeholder_model.py AnimationViewer/Prototype")
 

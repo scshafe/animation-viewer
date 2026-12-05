@@ -74,11 +74,13 @@ struct ModelPrototypeView: View {
             ForEach(PrototypeOutline.allCases) { Text($0.rawValue).tag($0) }
         }
         .pickerStyle(.menu)
-        if controller.outline == .appPass {
+        if controller.outline == .appHull {
             VStack(alignment: .leading) {
                 Text("Line width \(controller.lineWidth, specifier: "%.1f") pt").font(.caption)
                 Slider(value: $controller.lineWidth, in: 0.5...10)
-                Text(controller.passNote).font(.caption2).foregroundStyle(.secondary)
+                Toggle("Shell normals point inward (turn off if the line goes the wrong way)",
+                       isOn: $controller.shellNormalsInward)
+                    .font(.caption)
             }
         }
         Picker("Shading", selection: $controller.shading) {
@@ -86,7 +88,11 @@ struct ModelPrototypeView: View {
         }
         .pickerStyle(.menu)
         if controller.shading == .appToon {
-            Toggle("Treat tone colours as sRGB (linear conversion)", isOn: $controller.linearColours)
+            Toggle("Tone colours are sRGB (converted to linear); off: used as given",
+                   isOn: $controller.linearColours)
+                .font(.caption)
+            Toggle("Light fixed to the view; off: the light direction is a world direction, as given",
+                   isOn: $controller.lightFixedToView)
                 .font(.caption)
         }
         Toggle("Ground parts", isOn: $controller.showGround)
