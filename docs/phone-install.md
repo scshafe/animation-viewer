@@ -58,7 +58,7 @@ the full log stays on the Mac.
 | 2 | Wrong options. | Read the usage text. |
 | 3 | Source: uncommitted changes, fetch or fast-forward failed, ref not found. | Commit or stash, or `--no-pull`; push the branch first for `--ref`. |
 | 4 | Setup: no `xcodegen`, or `project.local.yml` missing or still the placeholder. | Follow "First time only". |
-| 5 | The build failed. | The report shows the first errors. |
+| 5 | The build failed. | The report shows the first errors. If it says the Metal Toolchain is missing, the app has a `.metal` file and this Mac's Xcode lacks that component: `xcodebuild -downloadComponent MetalToolchain`, or build a ref without `.metal` files. |
 | 6 | Signing cannot reach the login keychain (`errSecInternalComponent`). | Run it in a Terminal window of the logged-in desktop session, with the Mac unlocked. It always fails in an ssh shell. |
 | 7 | The phone is paired but not available now. | Unlock it and keep it awake; same Wi-Fi as the Mac, or a cable. |
 | 8 | No paired iPhone, or `--device` matches none or several. | Pair it by cable once; use `--device`. `xcrun devicectl list devices` lists them. |
