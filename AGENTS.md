@@ -31,8 +31,9 @@
   simulator build; the owner runs the app from his Mac. Say in each PR what
   needs his check on the phone.
 - To get a build onto the phone, the owner runs `scripts/phone-install.sh` in
-  a Terminal window on his Mac (`docs/phone-install.md`). Keep it working when
-  the build, `project.yml` or the signing setup change.
+  a Terminal window on his Mac (`docs/phone-install.md`);
+  `scripts/phone-install-helper.sh` starts it from a remote shell. Keep both
+  working when the build, `project.yml` or the signing setup change.
 - CI runs: wait for it to be green before merging.
 - Publishing or changing the feed, tailnet changes, the Apple developer
   account and getting a build onto the phone are the owner session's work:
