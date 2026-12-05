@@ -198,15 +198,20 @@ def mesh_text(m, skeleton_path):
     out.append(f"        int[] faceVertexCounts = [{', '.join('3' for _ in m.tris)}]")
     out.append(f"        int[] faceVertexIndices = [{', '.join(str(i) for t in m.tris for i in t)}]")
     out.append(f"        point3f[] points = {vec_list(m.points)}")
-    out.append(f"        normal3f[] normals = {vec_list(m.normals)} (interpolation = \"vertex\")")
+    out.append(f"        normal3f[] normals = {vec_list(m.normals)} (")
+    out.append('            interpolation = "vertex"')
+    out.append("        )")
     out.append('        uniform token subdivisionScheme = "none"')
     out.append("        uniform bool doubleSided = true")
     out.append(f"        rel material:binding = </Figure/Materials/{m.material}>")
     if m.skinned:
         idx = ", ".join(str(i) for w in m.weights for i in w[0])
         wts = ", ".join(f"{x:.4f}" for w in m.weights for x in w[1])
-        out.append(f"        int[] primvars:skel:jointIndices = [{idx}] (elementSize = 2, interpolation = \"vertex\")")
-        out.append(f"        float[] primvars:skel:jointWeights = [{wts}] (elementSize = 2, interpolation = \"vertex\")")
+        meta = ["        (", "            elementSize = 2", '            interpolation = "vertex"', "        )"]
+        out.append(f"        int[] primvars:skel:jointIndices = [{idx}] (")
+        out += meta[1:]
+        out.append(f"        float[] primvars:skel:jointWeights = [{wts}] (")
+        out += meta[1:]
         out.append(f"        matrix4d primvars:skel:geomBindTransform = {matrix((0, 0, 0))}")
         out.append(f"        rel skel:skeleton = <{skeleton_path}>")
     if m.blend:
