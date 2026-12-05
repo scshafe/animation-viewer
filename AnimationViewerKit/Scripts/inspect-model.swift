@@ -23,7 +23,7 @@ scene.rootNode.enumerateHierarchy { node, _ in
         geometries += 1
         line += " geometry, materials: " + geometry.materials.map { $0.name ?? "?" }.joined(separator: ",")
         if let first = geometry.materials.first {
-            line += " doubleSided=\(first.isDoubleSided) emissionIsColor=\(first.emission.contents is CGColor || first.emission.contents is NSColor)"
+            line += " doubleSided=\(first.isDoubleSided) emission=\(String(describing: type(of: first.emission.contents as Any)))"
         }
     }
     if node.skinner != nil { skinners += 1; line += " skinned" }
