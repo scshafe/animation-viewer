@@ -13,6 +13,13 @@ for script in "${scripts[@]}"; do
   bash -n "$script"
 done
 
+# The linter (shellcheck) is on the CI runner and on most dev machines; skip it where absent.
+if command -v shellcheck >/dev/null 2>&1; then
+  shellcheck "${scripts[@]}"
+else
+  echo "verify: shellcheck not installed, skipping it" >&2
+fi
+
 # The tests parse YAML with PyYAML: the system's if it has it, else a pinned
 # one through uv.
 if python3 -c 'import yaml' 2>/dev/null; then
