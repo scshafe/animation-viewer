@@ -41,7 +41,13 @@ MATERIALS = {
 
 
 def rgb(hex_color):
+    """The colour as sRGB channels, 0 to 1."""
     return tuple(int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+
+
+def linear(hex_color):
+    """The same colour scene-linear (the library's files are linear)."""
+    return tuple(v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in rgb(hex_color))
 
 
 def sub(a, b):
@@ -263,13 +269,13 @@ def build_usda(animated):
     skel.append("    }")
     mats = ['    def Scope "Materials"', "    {"]
     for name, (light, _shade) in MATERIALS.items():
-        r, g, b = rgb(light)
+        r, g, b = linear(light)
         mats += [f'        def Material "{name}"', "        {",
                  f"            token outputs:surface.connect = </Figure/Materials/{name}/Surface.outputs:surface>",
                  '            def Shader "Surface"', "            {",
                  '                uniform token info:id = "UsdPreviewSurface"',
                  "                color3f inputs:diffuseColor = (0, 0, 0)",
-                 f"                color3f inputs:emissiveColor = ({r:.4f}, {g:.4f}, {b:.4f})",
+                 f"                color3f inputs:emissiveColor = ({r:.5f}, {g:.5f}, {b:.5f})",
                  "                float inputs:roughness = 1",
                  "                token outputs:surface", "            }", "        }"]
     mats.append("    }")
@@ -282,13 +288,16 @@ def build_usda(animated):
 def sidecar():
     """The folder's look.json, in the shape the library writes."""
     def triple(hex_color):
-        return [round(v, 4) for v in rgb(hex_color)]
+        return [round(v, 5) for v in linear(hex_color)]
     return {
         "style": "placeholder flat two-tone",
         "background": triple("#f2f2f7"),
         "ground": triple(MATERIALS["Ground"][0]),
         "outline_width": 0.015,
-        "light_towards": [-0.35, 0.55, 0.76],
+        "colour_space": "linear",
+        "light_space": "view",
+        "light_towards_view": [0.4, 0.55, 0.73],
+        "light_towards": [0.4, -0.73, 0.55],
         "light_dot_step": 0.0714,
         "note": "made by feedtools/make_placeholder_model.py",
         "materials": {k: {"base": triple(v[0]), "shade": triple(v[1]), "light_dot": 0.0714}

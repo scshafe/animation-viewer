@@ -88,10 +88,11 @@ struct ModelPrototypeView: View {
         }
         .pickerStyle(.menu)
         if controller.shading == .appToon {
-            Toggle("Tone colours are sRGB (converted to linear); off: used as given",
-                   isOn: $controller.linearColours)
-                .font(.caption)
-            Toggle("Light fixed to the view; off: the light direction is a world direction, as given",
+            Picker("Tone colours", selection: $controller.toneEncoding) {
+                ForEach(ToneEncoding.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.menu)
+            Toggle("Light fixed to the view (the file's view-space light); off: the older world direction",
                    isOn: $controller.lightFixedToView)
                 .font(.caption)
         }

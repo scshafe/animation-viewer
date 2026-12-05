@@ -21,6 +21,15 @@ enum PrototypeShading: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+/// How the sidecar's tone colours reach the shader. The library's `look.json`
+/// colours are scene-linear (`colour_space: linear`).
+enum ToneEncoding: String, CaseIterable, Identifiable {
+    case linearAsGiven = "Linear, handed to SceneKit as given"
+    case linearEncodedByApp = "Linear, encoded to sRGB by the app"
+    case srgbToLinear = "sRGB, converted to linear"
+    var id: String { rawValue }
+}
+
 /// Loads one USDZ (and the sidecar beside it) into SceneKit and applies the
 /// look switches. Every claim about what SceneKit does with the file is shown on
 /// screen in `found`, so what the owner reports is what happened.
@@ -34,7 +43,7 @@ final class ModelPrototypeController: NSObject, PlaybackControlling {
     var outline: PrototypeOutline = .fileShell { didSet { restyle() } }
     var shading: PrototypeShading = .asFile { didSet { restyle() } }
     var showGround = true { didSet { applyGround() } }
-    var linearColours = true { didSet { restyle() } }
+    var toneEncoding: ToneEncoding = .linearAsGiven { didSet { restyle() } }
     var lightFixedToView = true { didSet { updateLight() } }
     var shellNormalsInward = true { didSet { restyle() } }
     var lineWidth: Double = 3
@@ -146,6 +155,8 @@ final class ModelPrototypeController: NSObject, PlaybackControlling {
             return
         }
         look = ModelLook(data: sidecar)
+        // The library says its colours are linear; an older-shaped sidecar is sRGB.
+        toneEncoding = look.coloursAreLinear ? .linearAsGiven : .srgbToLinear
         scene = loaded
         var lines: [String] = []
         lines.append("source: \(source)")
@@ -154,6 +165,8 @@ final class ModelPrototypeController: NSObject, PlaybackControlling {
         } else {
             lines.append("sidecar: \(sidecarName ?? "?") read, \(look.materials.count) material tones, "
                 + "shell width \(look.shellWidth.map { String($0) } ?? "not given"), switch \(look.threshold)")
+            lines.append("colours: \(look.coloursAreLinear ? "linear" : "sRGB"); light: "
+                + (look.viewLight != nil ? "light_towards_view (view space)" : "no view light in the file"))
             if let style = look.style { lines.append("style: \(style)") }
             if let note = look.note { lines.append("note: \(note)") }
         }
@@ -308,7 +321,8 @@ final class ModelPrototypeController: NSObject, PlaybackControlling {
     // MARK: The look
 
     private func pageColor() -> UIColor {
-        if let page = look.page {
+        if var page = look.page {
+            if look.coloursAreLinear { page = page.encodedToSRGB() }
             return UIColor(red: page.red, green: page.green, blue: page.blue, alpha: 1)
         }
         return UIColor.systemBackground.resolvedColor(with: view?.traitCollection ?? UITraitCollection.current)
@@ -378,9 +392,14 @@ final class ModelPrototypeController: NSObject, PlaybackControlling {
         let fallback = ModelTones(light: ModelColor(red: 0.85, green: 0.85, blue: 0.85),
                                   shade: ModelColor(red: 0.58, green: 0.58, blue: 0.58))
         let tones = look.tones(for: name, base: baseColor(of: original)) ?? fallback
-        func vector(_ color: ModelColor) -> SCNVector3 {
-            func channel(_ value: Double) -> Float { Float(linearColours ? pow(value, 2.2) : value) }
-            return SCNVector3(channel(color.red), channel(color.green), channel(color.blue))
+        func vector(_ source: ModelColor) -> SCNVector3 {
+            let color: ModelColor
+            switch toneEncoding {
+            case .linearAsGiven: color = source
+            case .linearEncodedByApp: color = source.encodedToSRGB()
+            case .srgbToLinear: color = source.decodedFromSRGB()
+            }
+            return SCNVector3(Float(color.red), Float(color.green), Float(color.blue))
         }
         let light = look.unitLight.map { Float($0) }
         material.lightingModel = .constant
@@ -394,17 +413,19 @@ final class ModelPrototypeController: NSObject, PlaybackControlling {
         toonMaterials.append(material)
     }
 
-    /// The light in view space: as given when "fixed to the view", else the
-    /// given direction is taken as a world direction and turned by the camera.
+    /// The light in view space. Fixed to the view: the file's `light_towards_view`
+    /// as given (else the older direction). Not fixed: the older world direction,
+    /// turned by the camera, for comparison.
     private func updateLight() {
         guard !toonMaterials.isEmpty else { return }
         var light = SIMD3<Float>(look.unitLight.map { Float($0) })
         if !lightFixedToView, let camera = view?.pointOfView?.presentation {
+            let world = SIMD3<Float>(look.unitWorldLight.map { Float($0) })
             let m = camera.simdWorldTransform
             let x = SIMD3<Float>(m.columns.0.x, m.columns.0.y, m.columns.0.z)
             let y = SIMD3<Float>(m.columns.1.x, m.columns.1.y, m.columns.1.z)
             let z = SIMD3<Float>(m.columns.2.x, m.columns.2.y, m.columns.2.z)
-            light = SIMD3<Float>(simd_dot(x, light), simd_dot(y, light), simd_dot(z, light))
+            light = SIMD3<Float>(simd_dot(x, world), simd_dot(y, world), simd_dot(z, world))
         }
         for material in toonMaterials {
             material.setValue(SCNVector3(light.x, light.y, light.z), forKey: "lightDir")

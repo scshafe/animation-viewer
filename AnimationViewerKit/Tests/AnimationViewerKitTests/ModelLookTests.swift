@@ -58,6 +58,39 @@ final class ModelLookTests: XCTestCase {
         XCTAssertNil(read.materials["Bad"])
     }
 
+    func testReadsTheViewLightAndColourSpace() {
+        let read = look("""
+        {"colour_space": "linear", "light_space": "view", "light_towards_view": [0, 3, 4],
+         "light_towards": [1, 0, 0], "background": [0.1, 0.1, 0.1]}
+        """)
+        XCTAssertEqual(read.colourSpace, "linear")
+        XCTAssertTrue(read.coloursAreLinear)
+        XCTAssertEqual(read.unitLight[1], 0.6)
+        XCTAssertEqual(read.unitWorldLight, [1, 0, 0])
+        // Without the view light, the older direction is used.
+        XCTAssertEqual(look(#"{"light_towards": [0, 0, 2]}"#).unitLight, [0, 0, 1])
+        XCTAssertNil(look(#"{"light_towards_view": [0, 0, 0]}"#).viewLight)
+    }
+
+    func testColourSpaceDefaults() {
+        XCTAssertTrue(look(#"{"background": [0, 0, 0]}"#).coloursAreLinear)
+        XCTAssertFalse(look(#"{"colour_space": "srgb", "background": [0, 0, 0]}"#).coloursAreLinear)
+        XCTAssertFalse(look("""
+        {"page": "#ffffff"}
+        """).coloursAreLinear)
+        XCTAssertFalse(ModelLook().coloursAreLinear)
+    }
+
+    func testSRGBTransfer() {
+        let linear = ModelColor(red: 0.21404114, green: 0, blue: 1)
+        let encoded = linear.encodedToSRGB()
+        XCTAssertEqual(encoded.red, 0.5, accuracy: 1e-5)
+        XCTAssertEqual(encoded.green, 0)
+        XCTAssertEqual(encoded.blue, 1, accuracy: 1e-9)
+        XCTAssertEqual(encoded.decodedFromSRGB().red, 0.21404114, accuracy: 1e-6)
+        XCTAssertEqual(ModelColor(red: 0.002, green: 0, blue: 0).encodedToSRGB().red, 0.02584, accuracy: 1e-5)
+    }
+
     func testColourTriplesMustBeInRange() {
         XCTAssertNotNil(ModelColor(triple: [0, 0.5, 1]))
         XCTAssertNil(ModelColor(triple: [0, 0.5, 1.5]))

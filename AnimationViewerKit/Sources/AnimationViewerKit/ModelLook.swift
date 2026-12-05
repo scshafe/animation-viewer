@@ -41,6 +41,23 @@ public struct ModelColor: Equatable, Sendable {
                   blue: Double(value & 0xFF) / 255)
     }
 
+    /// The colour as the screen wants it, when these channels are scene-linear
+    /// (the standard sRGB transfer function).
+    public func encodedToSRGB() -> ModelColor {
+        func encode(_ v: Double) -> Double {
+            v <= 0.0031308 ? 12.92 * v : 1.055 * pow(v, 1 / 2.4) - 0.055
+        }
+        return ModelColor(red: encode(red), green: encode(green), blue: encode(blue))
+    }
+
+    /// The scene-linear colour for these sRGB channels.
+    public func decodedFromSRGB() -> ModelColor {
+        func decode(_ v: Double) -> Double {
+            v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+        }
+        return ModelColor(red: decode(red), green: decode(green), blue: decode(blue))
+    }
+
     /// The same colour, darker by `factor` (0.7 keeps 70% of each channel).
     public func darkened(by factor: Double) -> ModelColor {
         ModelColor(red: red * factor, green: green * factor, blue: blue * factor)
@@ -70,8 +87,16 @@ public struct ModelTones: Equatable, Sendable {
 /// ignored, so reading never fails.
 public struct ModelLook: Equatable, Sendable {
     public var materials: [String: ModelTones] = [:]
-    /// Direction towards the light; which space it is in is not yet confirmed.
+    /// Direction towards the light in the authoring tool's world (`light_towards`,
+    /// kept for reference) or the older guess's `light`.
     public var lightDirection: [Double] = ModelLook.defaultLight
+    /// `light_towards_view`: towards the light, x right, y up, z to the viewer.
+    public var viewLight: [Double]?
+    /// "linear" or "srgb" when the file says (`colour_space`).
+    public var colourSpace: String?
+    /// True when colour values are scene-linear: as the file says, else true for
+    /// the library's `look.json` shape and false for the older guess (hex).
+    public var coloursAreLinear = false
     /// normal · light at which the shade starts, unless a material has its own.
     public var threshold: Double = 0.071
     public var page: ModelColor?
@@ -105,6 +130,13 @@ public struct ModelLook: Equatable, Sendable {
                                              switchPoint: dot.flatMap { $0.isFinite ? $0 : nil })
             }
         }
+        if let light = (object["light_towards_view"] as? [Any])?.compactMap({ ($0 as? NSNumber)?.doubleValue }),
+           light.count == 3, light.allSatisfy({ $0.isFinite }), light.contains(where: { $0 != 0 }) {
+            viewLight = light
+        }
+        colourSpace = (object["colour_space"] as? String)?.lowercased()
+        let libraryShape = object["background"] != nil || object["light_dot_step"] != nil
+        coloursAreLinear = colourSpace.map { $0 == "linear" } ?? libraryShape
         for key in ["light_towards", "light"] {
             if let light = (object[key] as? [Any])?.compactMap({ ($0 as? NSNumber)?.doubleValue }), light.count == 3,
                light.contains(where: { $0 != 0 }) {
@@ -142,10 +174,20 @@ public struct ModelLook: Equatable, Sendable {
         return ModelTones(light: base, shade: base.darkened(by: Self.derivedShade))
     }
 
-    /// The light as a unit vector.
+    /// The light as a unit vector, for a light fixed to the view: the file's
+    /// `light_towards_view` when it has one, else the older direction.
     public var unitLight: [Double] {
-        let length = lightDirection.reduce(0) { $0 + $1 * $1 }.squareRoot()
-        return length > 0 ? lightDirection.map { $0 / length } : Self.defaultLight
+        Self.unit(viewLight ?? lightDirection) ?? Self.defaultLight
+    }
+
+    /// The older, world-space direction as a unit vector (for reference).
+    public var unitWorldLight: [Double] {
+        Self.unit(lightDirection) ?? Self.defaultLight
+    }
+
+    private static func unit(_ v: [Double]) -> [Double]? {
+        let length = v.reduce(0) { $0 + $1 * $1 }.squareRoot()
+        return length > 0 ? v.map { $0 / length } : nil
     }
 }
 
