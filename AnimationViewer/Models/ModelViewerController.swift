@@ -19,6 +19,17 @@ final class SetCamera {
     var angles: ModelView?
 }
 
+/// The camera as two models can share it.
+struct CameraState: Equatable {
+    var yaw: Double
+    var pitch: Double
+    var zoom: Double
+
+    func isClose(to other: CameraState) -> Bool {
+        abs(yaw - other.yaw) < 0.05 && abs(pitch - other.pitch) < 0.05 && abs(zoom - other.zoom) < 0.0005
+    }
+}
+
 /// Lets the display link call the controller without keeping it alive.
 private final class TickProxy: NSObject {
     weak var target: ModelViewerController?
@@ -52,6 +63,9 @@ final class ModelViewerController: NSObject, PlaybackControlling {
     }
 
     @ObservationIgnored var sharedCamera: SetCamera?
+    /// Called once per frame (compare uses it to keep two views in step).
+    @ObservationIgnored var onTick: (() -> Void)?
+    @ObservationIgnored private var initialDistances: [ModelFocus: Float] = [:]
     @ObservationIgnored private weak var view: SCNView?
     @ObservationIgnored private var scene: SCNScene?
     @ObservationIgnored private var look = ModelLook()
@@ -254,6 +268,7 @@ final class ModelViewerController: NSObject, PlaybackControlling {
         let bodyDistance = radius / tanHalf * 1.1
         let headDistance = headRadius / tanHalf * 1.15
         targets = [.body: centre, .head: headCentre]
+        initialDistances = [.body: bodyDistance, .head: headDistance]
 
         cameraNode.removeFromParentNode()
         let camera = SCNCamera()
@@ -333,6 +348,28 @@ final class ModelViewerController: NSObject, PlaybackControlling {
         view.defaultCameraController.target = targets[focus] ?? SCNVector3Zero
     }
 
+    /// Angles and how far in the camera is, as a multiple of the opening distance:
+    /// comparable between two models of different sizes.
+    func cameraState() -> CameraState? {
+        guard let angles = currentAngles(), let view, let node = view.pointOfView?.presentation,
+              let base = initialDistances[focus] else { return nil }
+        let target = view.defaultCameraController.target
+        let dx = node.position.x - target.x, dy = node.position.y - target.y, dz = node.position.z - target.z
+        let distance = (dx * dx + dy * dy + dz * dz).squareRoot()
+        return CameraState(yaw: angles.yaw, pitch: angles.pitch, zoom: Double(distance / max(base, 0.0001)))
+    }
+
+    func applyCamera(_ state: CameraState) {
+        guard let view, let node = view.pointOfView, let base = initialDistances[focus] else { return }
+        let target = view.defaultCameraController.target
+        let length = base * Float(state.zoom)
+        let yaw = Float(state.yaw) * .pi / 180, pitch = Float(state.pitch) * .pi / 180
+        node.position = SCNVector3(target.x + length * sin(yaw) * cos(pitch),
+                                   target.y + length * sin(pitch),
+                                   target.z + length * cos(yaw) * cos(pitch))
+        node.look(at: target)
+    }
+
     /// Turns the camera to these angles around the current target, keeping its distance.
     func applyAngles(_ angles: ModelView) {
         guard let view, let node = view.pointOfView else { return }
@@ -361,6 +398,7 @@ final class ModelViewerController: NSObject, PlaybackControlling {
 
     func tick(_ link: CADisplayLink) {
         guard let view else { return }
+        defer { onTick?() }
         if !options.lightFixedToView { updateLight() }
         if options.outline == .appHull { updateHull() }
         guard !players.isEmpty else { return }
