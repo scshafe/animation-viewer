@@ -21,6 +21,11 @@ Either build the index inside the library's own tree, or make a feed
 directory that holds `catalogue/` and `shots/` as copies or symlinks the
 static server follows. Other files (HTML pages, scripts) are ignored.
 
+`build_index.py --no-sheets` skips `catalogue/` entirely: the index and
+`thumbs/` then carry only models and shots. The app no longer shows sheets
+(issue #29), so the real feed is built this way; the generator's state file
+forgets the sheets it was tracking, which only matters if they come back.
+
 What `build_index.py` reads (contract version 2, `docs/feed-schema.json`):
 
 - **A sheet is a folder.** Each first-level folder under `catalogue/` is one

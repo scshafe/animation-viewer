@@ -1,6 +1,13 @@
 # animation-viewer: 3D models (design)
 
-Status: **accepted** (issues #16 and #20), and built on `main` as the
+Status: **sheets removed** (issue #29, by the owner's decision: "get rid of all
+the 2d slideshows. I only want to see the 3d images", then "It should just be
+3d viewable models"). Part 1's "No model yet" tiles, the sheet viewer and a
+model's picture companions are gone: the Models home lists only items that have
+a model, the Shots tab stays, and `build_index.py --no-sheets` leaves sheets out
+of the feed. Where the text below still describes them, this line wins.
+
+Earlier status: **accepted** (issues #16 and #20), and built on `main` as the
 milestones in Part 10. The owner's answer to decision 1 is A: 3D for objects,
 video for finished shots. Built so far: milestones 1 to 6 (contract and tools,
 the viewer, the Models home, motions, Compare, the Shots tab as the second

@@ -568,10 +568,13 @@ class Builder:
                     f.unlink()
 
 
-def build_index(root, generated=None):
-    """Scans the tree, writes thumbs/ and the state file, returns the index."""
+def build_index(root, generated=None, sheets=True):
+    """Scans the tree, writes thumbs/ and the state file, returns the index.
+
+    sheets=False leaves catalogue/ alone: the index, the thumbnails and the
+    state file then carry only models and shots (the app no longer shows sheets)."""
     builder = Builder(root)
-    items = list(builder.sheets()) + list(builder.shots()) + list(builder.models())
+    items = (list(builder.sheets()) if sheets else []) + list(builder.shots()) + list(builder.models())
     builder.state.save({i["id"] for i in items})
     builder.drop_unused_thumbs()
     items.sort(key=lambda i: (i["created"], i["id"]), reverse=True)

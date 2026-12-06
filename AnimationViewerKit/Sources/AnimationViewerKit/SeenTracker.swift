@@ -23,10 +23,6 @@ public struct SeenTracker: Codable, Equatable, Sendable {
         items.filter { (kind == nil || $0.kind == kind) && isNew($0) }.count
     }
 
-    public func newCount(in items: [FeedItem], kinds: Set<ItemKind>) -> Int {
-        items.filter { kinds.contains($0.kind) && isNew($0) }.count
-    }
-
     /// On the first index ever seen, everything in it counts as seen.
     /// Returns true if that changed anything (so the caller saves).
     @discardableResult

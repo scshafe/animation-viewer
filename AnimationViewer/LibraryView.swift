@@ -1,16 +1,16 @@
 import AnimationViewerKit
 import SwiftUI
 
-/// Models are home (docs/design-3d.md part 1.1): the grid of models and sets,
-/// with sheets that have no model yet as poster tiles. Finished shots stay
-/// video, in the second tab.
+/// Models are home (docs/design-3d.md part 1.1): the grid of models and sets.
+/// Finished shots stay video, in the second tab. There are no picture sheets
+/// (issue #29: "I only want to see the 3d images").
 struct LibraryView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         TabView {
-            Tab("Models", systemImage: "cube") { LibraryTab(kinds: [.model, .sheet]) }
-                .badge(model.newCount([.model, .sheet]))
+            Tab("Models", systemImage: "cube") { LibraryTab(kinds: [.model]) }
+                .badge(model.newCount(.model))
             Tab("Shots", systemImage: "film") { LibraryTab(kinds: [.shot]) }
                 .badge(model.newCount(.shot))
         }
@@ -25,7 +25,6 @@ struct LibraryTab: View {
     @State private var viewing: ViewerStart?
     @State private var opened: FeedItem?
     @State private var turning: FeedItem?
-    @State private var poster: FeedItem?
     @State private var query = LibraryQuery()
 
     private let columns = [GridItem(.adaptive(minimum: 110), spacing: 8)]
@@ -69,34 +68,19 @@ struct LibraryTab: View {
             .sheet(isPresented: $showingSettings) { SettingsView() }
             .navigationDestination(item: $opened) { ItemPagesView(item: $0) }
             .fullScreenCover(item: $turning) { ModelSetView(item: $0) }
-            .sheet(item: $poster) { PosterView(item: $0) }
             .fullScreenCover(item: $viewing) { start in
-                if start.video {
-                    ShotViewerView(pages: start.pages, startID: start.id)
-                } else {
-                    SheetViewerView(pages: start.pages, startID: start.id)
-                }
+                ShotViewerView(pages: start.pages, startID: start.id)
             }
         }
     }
 
-    /// A single picture or clip opens at once; a folder opens its pages.
+    /// A model opens at once; a shot with one clip plays, one with several opens its clips.
     private func open(_ item: FeedItem) {
-        if item.kind == .model {
-            if item.hasModel {
-                turning = item
-            } else if item.pages.isEmpty {
-                model.markSeen(item)
-                poster = item
-            } else {
-                model.markSeen(item)
-                opened = item
-            }
-            return
-        }
         model.markSeen(item)
-        if item.isSinglePage {
-            viewing = ViewerStart(pages: item.pages, id: item.pages[0].id, video: item.kind == .shot)
+        if item.kind == .model {
+            turning = item
+        } else if item.isSinglePage {
+            viewing = ViewerStart(pages: item.pages, id: item.pages[0].id)
         } else {
             opened = item
         }
@@ -119,7 +103,6 @@ struct LibraryTab: View {
                 ForEach(Grouping.allCases) { Text($0.title).tag($0) }
             }
             Toggle("New only", isOn: $query.onlyNew)
-            if modelsHome { Toggle("Has a model", isOn: $query.onlyWithModel) }
             let tags = Library.tags(model.items, kinds: kinds)
             if !tags.isEmpty {
                 Picker("Tag", selection: $query.tag) {
@@ -153,11 +136,9 @@ struct LibraryTab: View {
 struct ViewerStart: Identifiable {
     let pages: [FeedPage]
     let id: String
-    /// Clips (the shot viewer) rather than pictures (the sheet viewer).
-    let video: Bool
 }
 
-/// What is inside a sheet, a shot or a model's companions: its pages (a shot's clips and stills).
+/// What is inside a shot: its clips.
 struct ItemPagesView: View {
     @Environment(AppModel.self) private var model
     let item: FeedItem
@@ -168,13 +149,7 @@ struct ItemPagesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if item.kind == .model {
-                    section("Video", item.pages.filter { $0.clip != nil }, video: true)
-                    section("Pictures", item.pages.filter { $0.clip == nil }, video: false)
-                } else {
-                    section(item.kind == .shot ? "Clips" : nil, item.pages, video: item.kind == .shot)
-                }
-                if !item.stills.isEmpty { section("Frames", item.stills, video: false) }
+                clips
             }
             .padding(.vertical)
         }
@@ -190,24 +165,16 @@ struct ItemPagesView: View {
         }
         .onAppear { model.markSeen(item) }
         .fullScreenCover(item: $viewing) { start in
-            if start.video {
-                ShotViewerView(pages: start.pages, startID: start.id)
-            } else {
-                SheetViewerView(pages: start.pages, startID: start.id)
-            }
+            ShotViewerView(pages: start.pages, startID: start.id)
         }
     }
 
-    @ViewBuilder private func section(_ title: String?, _ pages: [FeedPage], video: Bool) -> some View {
-        if !pages.isEmpty { sectionBody(title, pages, video: video) }
-    }
-
-    private func sectionBody(_ title: String?, _ pages: [FeedPage], video: Bool) -> some View {
+    private var clips: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let title { Text(title).font(.headline).padding(.horizontal) }
+            Text("Clips").font(.headline).padding(.horizontal)
             LazyVGrid(columns: columns, spacing: 12) {
-                ForEach(pages) { page in
-                    Button { viewing = ViewerStart(pages: pages, id: page.id, video: video) } label: {
+                ForEach(item.pages) { page in
+                    Button { viewing = ViewerStart(pages: item.pages, id: page.id) } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             ThumbnailView(
                                 thumb: page.thumb, isNew: false, pinned: model.isPinned(page),
@@ -312,8 +279,7 @@ struct ThumbnailView: View {
     }
 }
 
-/// A grid tile: the poster (or a flat tile with the title when there is none),
-/// the shared marks, and "No model yet" on what is only a picture so far.
+/// A grid tile: the poster (or a flat tile when there is none) and the shared marks.
 struct ItemTile: View {
     @Environment(AppModel.self) private var model
     let item: FeedItem
@@ -325,17 +291,10 @@ struct ItemTile: View {
                     ThumbnailView(
                         thumb: thumb, isNew: model.isNew(item), pinned: model.isPinnedAny(item),
                         duration: item.kind == .shot ? item.pages.first?.clip?.duration : nil,
-                        pageCount: item.kind == .model ? item.models.count : item.allPages.count,
+                        pageCount: item.kind == .model ? item.models.count : item.pages.count,
                         unavailable: model.offline && !model.hasAnyFile(item))
                 } else {
                     flat
-                }
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if item.kind == .sheet || item.isNoModelYet {
-                    Text("No model yet").font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(.regularMaterial, in: Capsule()).padding(4)
                 }
             }
             if item.kind == .model {
@@ -358,32 +317,6 @@ struct ItemTile: View {
     }
 }
 
-/// An item the library has no model for yet: its poster, large, and the plain words.
-struct PosterView: View {
-    @Environment(AppModel.self) private var model
-    let item: FeedItem
-    @State private var image: UIImage?
-
-    var body: some View {
-        VStack(spacing: 16) {
-            if let image {
-                Image(uiImage: image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 8))
-            } else {
-                Image(systemName: "cube").font(.system(size: 64)).foregroundStyle(.secondary)
-            }
-            Text(item.title).font(.title3.weight(.semibold))
-            Text("No model yet").foregroundStyle(.secondary)
-        }
-        .padding()
-        .presentationDetents([.medium, .large])
-        .task {
-            guard let thumb = item.thumb, let base = model.base,
-                  let data = try? await model.assets.thumbnail(base: base, path: thumb.path) else { return }
-            image = UIImage(data: data)
-        }
-    }
-}
-
 /// A model, or a set of them to swipe between. The camera angle carries over
 /// from one to the next; the pin keeps the models (and fetched motions) on the phone.
 struct ModelSetView: View {
@@ -392,7 +325,6 @@ struct ModelSetView: View {
     let item: FeedItem
     @State private var selection: String
     @State private var camera = SetCamera()
-    @State private var companions = false
     @State private var comparing = false
 
     init(item: FeedItem) {
@@ -435,15 +367,11 @@ struct ModelSetView: View {
                             Button(item.isSet ? "Compare two of these" : "Compare with an earlier export",
                                    systemImage: "square.split.2x1") { comparing = true }
                         }
-                        if !item.pages.isEmpty {
-                            Button("Pictures and video", systemImage: "photo.on.rectangle") { companions = true }
-                        }
                     } label: {
                         Label("More", systemImage: model.isPinnedAny(item) ? "pin.fill" : "ellipsis.circle")
                     }
                 }
             }
-            .navigationDestination(isPresented: $companions) { ItemPagesView(item: item) }
             .fullScreenCover(isPresented: $comparing) { ModelCompareView(item: item) }
         }
     }

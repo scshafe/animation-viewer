@@ -10,7 +10,7 @@ final class FeedTests: XCTestCase {
       "future_field": true,
       "items": [
         {
-          "id": "aaa", "kind": "sheet", "title": "Example sheet", "created": "2026-12-03T18:20:00Z",
+          "id": "aaa", "kind": "shot", "title": "Example shot", "created": "2026-12-03T18:20:00Z",
           "revision": 3, "thumb": {"path": "thumbs/aaa-cover.jpg", "width": 480, "height": 480},
           "pages": [
             {"id": "p1", "title": "pose 01", "created": "2026-12-01T00:00:00Z", "revision": 1,
@@ -40,13 +40,10 @@ final class FeedTests: XCTestCase {
              "clip": {"duration": 4.0, "fps": 24},
              "preview": {"file": {"path": "shots/w/walk_preview.mp4", "type": "video/mp4", "bytes": 90000,
                                   "width": 320, "height": 180}, "clip": {"duration": 4.0, "fps": 24}}}
-          ],
-          "stills": [
-            {"id": "s1", "title": "frame 01", "created": "2026-12-04T08:00:00Z", "revision": 1,
-             "file": {"path": "shots/w/frame-01.png", "type": "image/png", "bytes": 100, "width": 4, "height": 3},
-             "thumb": {"path": "thumbs/s1.jpg", "width": 4, "height": 3}}
           ]
         },
+        {"id": "ddd", "kind": "sheet", "title": "A picture sheet", "created": "2026-12-03T18:20:00Z",
+         "revision": 1, "thumb": {"path": "thumbs/ddd.jpg", "width": 4, "height": 3}, "pages": []},
         {"id": "ccc", "kind": "hologram", "title": "From the future"}
       ]
     }
@@ -55,24 +52,21 @@ final class FeedTests: XCTestCase {
     func testDecodesTheContractShape() throws {
         let index = try FeedIndex.decode(Data(sample.utf8))
         XCTAssertEqual(index.version, 2)
-        XCTAssertEqual(index.items.map(\.id), ["aaa", "bbb"], "unknown kinds are skipped")
-        let sheet = index.items[0]
-        XCTAssertEqual(sheet.kind, .sheet)
-        XCTAssertNil(sheet.subject)
-        XCTAssertEqual(sheet.tags, [])
-        XCTAssertEqual(sheet.revision, 3)
-        XCTAssertEqual(sheet.pages.map(\.title), ["pose 01", "pose 02"])
-        XCTAssertEqual(sheet.pages[0].file.width, 4096)
-        XCTAssertEqual(sheet.pages[1].previous.map(\.revision), [1])
-        XCTAssertEqual(sheet.stills, [])
-        XCTAssertFalse(sheet.isSinglePage)
+        XCTAssertEqual(index.items.map(\.id), ["aaa", "bbb"], "sheets and unknown kinds are skipped")
+        let first = index.items[0]
+        XCTAssertEqual(first.kind, .shot)
+        XCTAssertNil(first.subject)
+        XCTAssertEqual(first.tags, [])
+        XCTAssertEqual(first.revision, 3)
+        XCTAssertEqual(first.pages.map(\.title), ["pose 01", "pose 02"])
+        XCTAssertEqual(first.pages[0].file.width, 4096)
+        XCTAssertEqual(first.pages[1].previous.map(\.revision), [1])
+        XCTAssertFalse(first.isSinglePage)
         let shot = index.items[1]
         XCTAssertEqual(shot.pages[0].clip, ClipInfo(duration: 4.0, fps: 24))
         XCTAssertEqual(shot.pages[0].preview?.file.width, 320)
-        XCTAssertEqual(shot.stills.map(\.title), ["frame 01"])
-        XCTAssertEqual(shot.allPages.count, 2)
-        XCTAssertFalse(shot.isSinglePage, "a shot with stills opens its folder")
-        XCTAssertGreaterThan(shot.created, sheet.created)
+        XCTAssertTrue(shot.isSinglePage, "a shot with one clip plays at once")
+        XCTAssertGreaterThan(shot.created, first.created)
     }
 
     func testDatesParseWithAndWithoutFractionalSeconds() {
@@ -101,7 +95,7 @@ final class FeedTests: XCTestCase {
     }
 
     func testAKnownKindMissingAFieldIsMalformed() {
-        let data = Data(#"{"version": 2, "generated": "2026-12-04T10:00:00Z", "items": [{"id": "a", "kind": "sheet"}]}"#.utf8)
+        let data = Data(#"{"version": 2, "generated": "2026-12-04T10:00:00Z", "items": [{"id": "a", "kind": "shot"}]}"#.utf8)
         XCTAssertThrowsError(try FeedIndex.decode(data)) {
             XCTAssertEqual($0 as? FeedError, .malformed)
         }
@@ -180,10 +174,9 @@ final class FeedTests: XCTestCase {
     func testReadsModelsSetsAndMotions() throws {
         let index = try FeedIndex.decode(Data(modelFeed.utf8))
         XCTAssertEqual(index.version, 3)
-        XCTAssertEqual(index.items.map(\.kind), [.model, .model, .sheet])
+        XCTAssertEqual(index.items.map(\.kind), [.model])
         let item = index.items[0]
         XCTAssertTrue(item.isSet)
-        XCTAssertFalse(item.isNoModelYet)
         XCTAssertEqual(item.subject, "Example character")
         XCTAssertEqual(item.models.count, 2)
         let first = item.models[0]
@@ -205,22 +198,19 @@ final class FeedTests: XCTestCase {
         XCTAssertEqual(item.look(for: item.models[1])?.path, "models/e/b/look.json")
     }
 
-    func testAModelItemWithoutModelsOrPosterIsNoModelYet() throws {
-        let item = try FeedIndex.decode(Data(modelFeed.utf8)).items[1]
-        XCTAssertTrue(item.isNoModelYet)
-        XCTAssertNil(item.thumb)
-        XCTAssertTrue(item.pages.isEmpty)
-        XCTAssertFalse(item.isSinglePage)
+    func testAModelItemWithoutModelsIsNotListed() throws {
+        let index = try FeedIndex.decode(Data(modelFeed.utf8))
+        XCTAssertFalse(index.items.contains { $0.id == "m2" }, "nothing to turn: not shown")
     }
 
     func testAVersionTwoFeedSkipsModelItems() throws {
         let v2 = modelFeed.replacingOccurrences(of: #""version": 3"#, with: #""version": 2"#)
         let index = try FeedIndex.decode(Data(v2.utf8))
-        XCTAssertEqual(index.items.map(\.kind), [.sheet])
+        XCTAssertTrue(index.items.isEmpty, "a version 2 feed has no models, and sheets are not shown")
     }
 
-    func testSheetsAndShotsStillNeedACover() {
-        let data = Data(#"{"version": 3, "generated": "2026-12-05T10:00:00Z", "items": [{"id": "s", "kind": "sheet", "title": "x", "created": "2026-12-03T18:20:00Z", "revision": 1, "pages": []}]}"#.utf8)
+    func testShotsStillNeedACover() {
+        let data = Data(#"{"version": 3, "generated": "2026-12-05T10:00:00Z", "items": [{"id": "s", "kind": "shot", "title": "x", "created": "2026-12-03T18:20:00Z", "revision": 1, "pages": []}]}"#.utf8)
         XCTAssertThrowsError(try FeedIndex.decode(data)) { XCTAssertEqual($0 as? FeedError, .malformed) }
     }
 

@@ -2,7 +2,7 @@ import XCTest
 @testable import AnimationViewerKit
 
 final class SeenAndLibraryTests: XCTestCase {
-    private func item(_ id: String, _ kind: ItemKind = .sheet, subject: String? = nil, tags: [String] = [],
+    private func item(_ id: String, _ kind: ItemKind = .model, subject: String? = nil, tags: [String] = [],
                       title: String? = nil, day: Int = 1, hour: Int = 0, revision: Int = 1) -> FeedItem {
         TestItems.item(id, kind, subject: subject, tags: tags, title: title, day: day, hour: hour,
                        revision: revision)
@@ -66,7 +66,7 @@ final class SeenAndLibraryTests: XCTestCase {
         let items = [
             item("walk", .shot, subject: "Alpha", tags: ["walk"], title: "Walk cycle"),
             item("run", .shot, subject: "Alpha", tags: ["run"], title: "Run cycle"),
-            item("face", .sheet, subject: "Beta", tags: ["expression"], title: "Face sheet"),
+            item("face", .model, subject: "Beta", tags: ["expression"], title: "Face sheet"),
         ]
         func ids(_ query: LibraryQuery, _ isNew: @escaping (FeedItem) -> Bool = { _ in false }) -> [String] {
             Library.sections(items, kind: .shot, query: query, isNew: isNew).flatMap(\.items).map(\.id).sorted()
@@ -83,36 +83,29 @@ final class SeenAndLibraryTests: XCTestCase {
 
     func testTagsOfOneKindAreSortedAndUnique() {
         let items = [item("a", tags: ["walk", "run"]), item("b", tags: ["run"]), item("s", .shot, tags: ["zzz"])]
-        XCTAssertEqual(Library.tags(items, kind: .sheet), ["run", "walk"])
+        XCTAssertEqual(Library.tags(items, kind: .model), ["run", "walk"])
     }
 
     func testGroupingByDateMakesOneSectionPerDayNewestFirst() {
         let items = [
             item("a", day: 10, hour: 23), item("b", day: 10, hour: 1), item("c", day: 8), item("d", day: 9, hour: 12),
         ]
-        let sections = Library.sections(items, kind: .sheet, query: LibraryQuery(grouping: .date), calendar: utc)
+        let sections = Library.sections(items, kind: .model, query: LibraryQuery(grouping: .date), calendar: utc)
         XCTAssertEqual(sections.map { $0.items.map(\.id) }, [["a", "b"], ["d"], ["c"]])
         XCTAssertEqual(Set(sections.map(\.id)).count, 3)
     }
 
     func testGroupingBySubjectStillPutsUngroupedLast() {
         let items = [item("a", subject: "Alpha", day: 1), item("u", day: 9), item("b", subject: "Beta", day: 5)]
-        XCTAssertEqual(Library.sections(items, kind: .sheet).map(\.title), ["Beta", "Alpha", "Ungrouped"])
+        XCTAssertEqual(Library.sections(items, kind: .model).map(\.title), ["Beta", "Alpha", "Ungrouped"])
     }
 
-    func testTheModelsHomeListsModelItemsAndSheetsAndCanShowOnlyThoseWithAModel() {
+    func testTheModelsHomeListsModelItemsAndSearchesTheirModelTitles() {
         let withModel = FeedItem(id: "m", kind: .model, title: "m", created: Date(timeIntervalSince1970: 200_000), revision: 1,
                                  thumb: nil, pages: [], models: [FeedModel(id: "x", title: "x", file: FeedModelFile(path: "a.usdz", type: "t", bytes: 1))])
-        let empty = FeedItem(id: "e", kind: .model, title: "e", created: Date(timeIntervalSince1970: 100_000), revision: 1,
-                             thumb: nil, pages: [])
-        let items = [withModel, empty, TestItems.item("sheet", .sheet), TestItems.item("shot", .shot)]
-        let all = Library.sections(items, kinds: [.model, .sheet]).flatMap(\.items).map(\.id).sorted()
-        XCTAssertEqual(all, ["e", "m", "sheet"])
-        var query = LibraryQuery()
-        query.onlyWithModel = true
-        XCTAssertTrue(query.isFiltering)
-        XCTAssertEqual(Library.sections(items, kinds: [.model, .sheet], query: query).flatMap(\.items).map(\.id), ["m"])
-        XCTAssertEqual(Library.sections(items, kinds: [.model, .sheet], query: LibraryQuery(search: "x")).flatMap(\.items).map(\.id), ["m"],
+        let items = [withModel, TestItems.item("shot", .shot)]
+        XCTAssertEqual(Library.sections(items, kinds: [.model]).flatMap(\.items).map(\.id), ["m"])
+        XCTAssertEqual(Library.sections(items, kinds: [.model], query: LibraryQuery(search: "x")).flatMap(\.items).map(\.id), ["m"],
                        "a model's title is searched")
     }
 }
