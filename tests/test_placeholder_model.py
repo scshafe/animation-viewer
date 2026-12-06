@@ -84,6 +84,11 @@ class PlaceholderModel(unittest.TestCase):
             again = {p.name: p for p in pm.build(other)}
             for name, path in self.files.items():
                 self.assertEqual(path.read_bytes(), again[name].read_bytes(), name)
+        # the copy bundled in the app (for trying the viewer) is what the script writes
+        bundled = ROOT / "AnimationViewer/Models/Placeholder"
+        for name in ("placeholder-figure_swing.usdz", "look.json"):
+            self.assertEqual((bundled / name).read_bytes(), self.files[name].read_bytes(),
+                             f"{name}: rerun feedtools/make_placeholder_model.py AnimationViewer/Models/Placeholder")
 
 
 if __name__ == "__main__":

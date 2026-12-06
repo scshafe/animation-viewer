@@ -77,3 +77,5 @@ jobs:
           grep -q '\*\* BUILD SUCCEEDED \*\*' "$RUNNER_TEMP/xcodebuild.log"
       - name: Phone install script, unsigned check
         run: ./scripts/phone-install.sh --check --no-pull --jobs 4
+      - name: What SceneKit finds in the placeholder 3D model
+        run: swift AnimationViewerKit/Scripts/inspect-model.swift AnimationViewer/Models/Placeholder/placeholder-figure_swing.usdz
