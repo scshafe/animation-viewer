@@ -176,6 +176,11 @@ public struct FeedAssets: Sendable {
         try await fullFile(base: base, path: file.path, key: file.cacheKey, limit: limit)
     }
 
+    /// A model, motion or sidecar file, saved like any other (with its ending).
+    public func fullFile(base: URL, file: FeedModelFile, limit: Int64) async throws -> URL {
+        try await fullFile(base: base, path: file.path, key: file.cacheKey, limit: limit)
+    }
+
     public func fullFile(base: URL, path: String, limit: Int64) async throws -> URL {
         try await fullFile(base: base, path: path, key: path, limit: limit)
     }

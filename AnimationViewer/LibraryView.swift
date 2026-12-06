@@ -38,7 +38,7 @@ struct LibraryTab: View {
                             ForEach(section.items) { item in
                                 Button { open(item) } label: {
                                     ThumbnailView(
-                                        thumb: item.thumb, isNew: model.isNew(item),
+                                        thumb: item.thumb ?? FeedThumb(path: "", width: 1, height: 1), isNew: model.isNew(item),
                                         pinned: model.isPinnedAny(item),
                                         duration: item.kind == .shot ? item.pages.first?.clip?.duration : nil,
                                         pageCount: item.allPages.count,
