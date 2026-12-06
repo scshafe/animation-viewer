@@ -1,4 +1,5 @@
-"""Feed contract helpers (docs/design.md section 2, contract version 2):
+"""Feed contract helpers (docs/design.md section 2 and docs/design-3d.md part 7,
+contract version 3, which reads as version 2 plus `model` items):
 build `index.json` from a media tree, validate an index, and test whether an
 MP4 starts fast.
 
@@ -12,6 +13,10 @@ Conventions read from the library (see docs/feed-setup.md):
   is the shot, `<name>_preview` clips are the low-data version of `<name>`,
   other clips are variants, images are stills.
 - A file directly in catalogue/ or shots/ is an item of its own.
+- models/: see docs/feed-setup.md. A `.usdz` is a model; `<model>_<motion>.usdz`
+  beside it is one of its motions; a folder is an item and a set when it holds
+  several models (loose or one subfolder each); `<model>.png` is the poster;
+  `look.json` is the sidecar; `item.json` gives a title, subject and tags.
 - Re-renders overwrite files in place, so revisions come from a state file
   (`index-state.json`, next to index.json) that remembers each file's content
   hash and counts a revision whenever it changes.
@@ -23,14 +28,21 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
+import zipfile
 from pathlib import Path
 
-VERSION = 2
+VERSION = 3
+READ_VERSIONS = (2, 3)
 STATE_NAME = "index-state.json"
 IMAGE_EXT = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".heic": "image/heic"}
 VIDEO_EXT = {".mp4": "video/mp4", ".mov": "video/quicktime", ".m4v": "video/x-m4v"}
 KINDS = ("sheet", "shot")
+MODEL_KIND = "model"
+MODEL_EXT = {".usdz": "model/vnd.usdz+zip"}
+JSON_TYPE = "application/json"
+MOTION_SPLIT = re.compile(r"[_-]")
 THUMB_EDGE = 480
 PREVIEW_SUFFIX = re.compile(r"[_-]preview$", re.I)
 BEFORE = "before"
@@ -113,6 +125,60 @@ def make_contact(thumbs, dest):
     subprocess.run(cmd, check=True)
 
 
+
+# ---- USDZ ------------------------------------------------------------------
+
+def _first_layer(path):
+    try:
+        with zipfile.ZipFile(path) as z:
+            first = z.infolist()[0]
+            if first.filename.lower().endswith(".usda"):
+                return z.read(first)[:200_000].decode("utf-8", "replace")
+    except (OSError, zipfile.BadZipFile, IndexError):
+        pass
+    return ""
+
+
+def usd_timing(path):
+    """duration and fps from a USD text layer (.usda) inside the USDZ, when
+    the first layer is text; {} for a binary layer (the sidecar then says)."""
+    text = _first_layer(path)
+    def number(name):
+        m = re.search(rf"\b{name}\s*=\s*([0-9.eE+-]+)", text)
+        return float(m.group(1)) if m else None
+    start, end = number("startTimeCode"), number("endTimeCode")
+    fps = number("timeCodesPerSecond") or number("framesPerSecond")
+    if start is None or end is None or not fps or end <= start:
+        return {}
+    return {"duration": (end - start) / fps, "fps": fps}
+
+
+def usdz_problem(data):
+    """Why bytes are not a valid USDZ, or None: a zip whose entries are stored
+    (not compressed), with data starting on a 64-byte boundary, and a USD layer
+    first."""
+    import io
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+        infos = z.infolist()
+    except (zipfile.BadZipFile, ValueError):
+        return "not a zip file"
+    if not infos:
+        return "empty"
+    if not infos[0].filename.lower().endswith((".usd", ".usda", ".usdc")):
+        return "first entry is not a USD layer"
+    for info in infos:
+        if info.compress_type != zipfile.ZIP_STORED:
+            return "an entry is compressed"
+        header = data[info.header_offset:info.header_offset + 30]
+        if len(header) < 30 or header[:4] != b"PK\x03\x04":
+            return "unreadable entry header"
+        name_len, extra_len = struct.unpack("<HH", header[26:30])
+        if (info.header_offset + 30 + name_len + extra_len) % 64:
+            return "an entry's data is not on a 64-byte boundary"
+    return None
+
+
 # ---- state: what changed since the last build ------------------------------
 
 class State:
@@ -129,8 +195,9 @@ class State:
         self.items = doc.get("items", {})
         self.seen_files = set()
 
-    def file(self, rel, path):
-        """The state entry for a file, updated for what is on disk now."""
+    def file(self, rel, path, probing=True):
+        """The state entry for a file, updated for what is on disk now.
+        `probing` is False for files ffprobe cannot read (models, JSON)."""
         st = os.stat(path)
         sig = [st.st_size, st.st_mtime_ns]
         entry = self.files.get(rel)
@@ -149,7 +216,7 @@ class State:
                 entry.pop("probe", None)
             entry.update(hash=h, sig=sig)
             self.files[rel] = entry
-        if "probe" not in entry:
+        if probing and "probe" not in entry:
             entry["probe"] = probe(path)
         self.seen_files.add(rel)
         return entry
@@ -321,6 +388,178 @@ class Builder:
                 yield self.item("shot", f"shots/{entry.name}", pretty(entry.stem),
                                 [self.page(entry, VIDEO_EXT)])
 
+
+    # ---- models ----------------------------------------------------------
+
+    def plain_file_object(self, path, entry, mime):
+        return {"path": self.rel(path), "type": mime, "bytes": Path(path).stat().st_size,
+                "version": entry["hash"][:12]}
+
+    def model_file(self, path):
+        entry = self.state.file(self.rel(path), path, probing=False)
+        return self.plain_file_object(path, entry, MODEL_EXT[path.suffix.lower()]), entry["revision"]
+
+    def json_file(self, path):
+        if path is None or not path.is_file():
+            return None, 0
+        entry = self.state.file(self.rel(path), path, probing=False)
+        return self.plain_file_object(path, entry, JSON_TYPE), entry["revision"]
+
+    @staticmethod
+    def read_json(path):
+        try:
+            doc = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return doc if isinstance(doc, dict) else {}
+
+    @staticmethod
+    def split_models(files):
+        """(rest file, [motion files]) pairs for the .usdz files of one
+        folder: a file whose name continues another's with `_` or `-` is that
+        one's motion."""
+        stems = {f: f.stem for f in files}
+        owner = {}
+        for f in files:
+            for g in files:
+                if g is not f and len(stems[g]) < len(stems[f]) and \
+                        stems[f].lower().startswith(stems[g].lower()) and \
+                        MOTION_SPLIT.fullmatch(stems[f][len(stems[g])]):
+                    best = owner.get(f)
+                    if best is None or len(stems[g]) > len(stems[best]):
+                        owner[f] = g
+        rests = [f for f in files if f not in owner]
+        return [(r, [f for f in files if owner.get(f) == r]) for r in rests]
+
+    def poster_for(self, folder, rest):
+        for name in (rest.stem, "poster"):
+            for ext in IMAGE_EXT:
+                for cand in (folder / (name + ext), folder / (name + ext.upper())):
+                    if cand.is_file():
+                        return cand
+        return None
+
+    def timing(self, folder, rest, motion, look):
+        """duration, fps and loops for a motion: `motions.json` or the
+        sidecar's `motions` map first, else the USD text if it is readable."""
+        key = motion.stem[len(rest.stem) + 1:]
+        table = look.get("motions") if isinstance(look.get("motions"), dict) else {}
+        own = self.read_json(folder / "motions.json")
+        table = {**table, **(own.get("motions") if isinstance(own.get("motions"), dict) else own)}
+        given = table.get(key) if isinstance(table.get(key), dict) else {}
+        out = {}
+        found = usd_timing(motion)
+        for field in ("duration", "fps"):
+            value = given.get(field, found.get(field))
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+                out[field] = round(float(value), 3)
+        if isinstance(given.get("loops"), bool):
+            out["loops"] = given["loops"]
+        return out
+
+    def model_entry(self, folder, rest, motions, item_look_path):
+        file_obj, revision = self.model_file(rest)
+        revisions = [revision]
+        # the model's own sidecar: <model>.json, else the folder's look.json
+        # when that is not the item's (a set's option with its own look)
+        look_path = None
+        for cand in (folder / f"{rest.stem}.json", folder / "look.json"):
+            if cand.is_file() and cand != item_look_path:
+                look_path = cand
+                break
+        look_obj, rev = self.json_file(look_path)
+        if look_obj:
+            revisions.append(rev)
+        look_doc = self.read_json(look_path or item_look_path or folder / "look.json")
+        out_motions = []
+        for motion in sorted(motions, key=natural):
+            mfile, mrev = self.model_file(motion)
+            revisions.append(mrev)
+            title = motion.stem[len(rest.stem) + 1:]
+            out_motions.append({"id": short_hash(self.rel(motion)), "title": pretty(title),
+                                **self.timing(folder, rest, motion, look_doc), "file": mfile})
+        before = folder / BEFORE / rest.name
+        previous = []
+        if before.is_file():
+            old, old_rev = self.model_file(before)
+            revisions.append(old_rev + 1)
+            previous = [{"revision": revision, "created": iso(before.stat().st_mtime), "file": old}]
+            revision += 1
+        poster = self.poster_for(folder, rest)
+        entry = {
+            "id": short_hash(self.rel(rest)), "title": pretty(rest.stem),
+            "created": iso(rest.stat().st_mtime), "revision": revision,
+            "file": file_obj, "motions": out_motions, "previous": previous,
+        }
+        if poster is not None:
+            pentry = self.state.file(self.rel(poster), poster)
+            entry["thumb"] = self.thumb_object(poster, pentry)
+            revisions.append(pentry["revision"])
+        if look_obj:
+            entry["look"] = look_obj
+        return entry, sum(revisions)
+
+    def model_item(self, key, title, parts):
+        """parts: [(folder, rest, motions)] -> one item (a set when several)."""
+        item_id = short_hash("model", key)
+        top = self.root / "models" / key.split("/", 1)[1].split("/")[0]
+        item_look_path = top / "look.json" if top.is_dir() else None
+        look_obj, look_rev = self.json_file(item_look_path)
+        models, total = [], look_rev
+        for folder, rest, motions in parts:
+            entry, rev = self.model_entry(folder, rest, motions, item_look_path)
+            models.append(entry)
+            total += rev
+        meta = self.read_json(top / "item.json") if top.is_dir() else {}
+        thumbs = [m["thumb"] for m in models if "thumb" in m]
+        item = {
+            "id": item_id, "kind": MODEL_KIND,
+            "title": meta["title"] if isinstance(meta.get("title"), str) and meta["title"] else title,
+            "tags": [t for t in meta.get("tags", []) if isinstance(t, str)]
+                    if isinstance(meta.get("tags"), list) else [],
+            "created": max(m["created"] for m in models),
+            "revision": self.state.item_revision(item_id, total),
+            "models": models, "pages": [],
+        }
+        if isinstance(meta.get("subject"), str) and meta["subject"]:
+            item["subject"] = meta["subject"]
+        if look_obj:
+            item["look"] = look_obj
+        if len(thumbs) == 1 or (thumbs and len(models) == 1):
+            item["thumb"] = thumbs[0]
+        elif thumbs:
+            first = thumbs[:4]
+            tag = short_hash(*[t["path"] for t in first])
+            rel = f"thumbs/{item_id}-cover-{tag}.jpg"
+            make_contact([self.root / t["path"] for t in first], self.root / rel)
+            self.thumbs.add(rel)
+            t = probe(self.root / rel)
+            item["thumb"] = {"path": rel, "width": t["width"], "height": t["height"]}
+        return item
+
+    def models(self):
+        top = self.root / "models"
+        if not top.is_dir():
+            return
+        loose = [f for f in sorted(top.iterdir(), key=natural)
+                 if f.is_file() and f.suffix.lower() in MODEL_EXT]
+        for rest, motions in self.split_models(loose):
+            yield self.model_item(f"models/{rest.name}", pretty(rest.stem), [(top, rest, motions)])
+        for entry in sorted(top.iterdir(), key=natural):
+            if not entry.is_dir() or entry.name.lower() == BEFORE:
+                continue
+            parts = []
+            here = [f for f in sorted(entry.iterdir(), key=natural)
+                    if f.is_file() and f.suffix.lower() in MODEL_EXT]
+            parts += [(entry, r, m) for r, m in self.split_models(here)]
+            for sub in sorted(entry.iterdir(), key=natural):
+                if sub.is_dir() and sub.name.lower() != BEFORE:
+                    files = [f for f in sorted(sub.iterdir(), key=natural)
+                             if f.is_file() and f.suffix.lower() in MODEL_EXT]
+                    parts += [(sub, r, m) for r, m in self.split_models(files)]
+            if parts:
+                yield self.model_item(f"models/{entry.name}", pretty(entry.name), parts)
+
     def drop_unused_thumbs(self):
         folder = self.root / "thumbs"
         if folder.is_dir():
@@ -332,12 +571,15 @@ class Builder:
 def build_index(root, generated=None):
     """Scans the tree, writes thumbs/ and the state file, returns the index."""
     builder = Builder(root)
-    items = list(builder.sheets()) + list(builder.shots())
+    items = list(builder.sheets()) + list(builder.shots()) + list(builder.models())
     builder.state.save({i["id"] for i in items})
     builder.drop_unused_thumbs()
     items.sort(key=lambda i: (i["created"], i["id"]), reverse=True)
+    # Version 3 only when there are models, so a feed without them stays
+    # readable by an app that has not learned version 3 yet.
+    has_models = any(i["kind"] == MODEL_KIND for i in items)
     return {
-        "version": VERSION,
+        "version": VERSION if has_models else 2,
         "generated": generated or iso(datetime.datetime.now().timestamp()),
         "items": items,
     }
@@ -378,7 +620,7 @@ def _check_time(errs, where, v):
         errs.append(f"{where}: not an ISO 8601 UTC time")
 
 
-def _check_file(errs, where, f):
+def _check_file(errs, where, f, dims=True):
     if not isinstance(f, dict):
         errs.append(f"{where}: missing or not an object")
         return
@@ -389,7 +631,7 @@ def _check_file(errs, where, f):
         errs.append(f"{where}.type: missing")
     if not _is_int(f.get("bytes")) or f["bytes"] < 0:
         errs.append(f"{where}.bytes: not a non-negative integer")
-    for dim in ("width", "height"):
+    for dim in ("width", "height") if dims else ():
         if not _is_int(f.get(dim)) or f[dim] <= 0:
             errs.append(f"{where}.{dim}: not a positive integer")
     if f.get("version") is not None and not isinstance(f["version"], str):
@@ -468,14 +710,106 @@ def _check_page(errs, where, page, is_clip, seen_ids):
         _check_thumb(errs, f"{pw}.thumb", p.get("thumb"))
 
 
+def _check_model_item(errs, w, it, seen_items, seen_ids):
+    if not isinstance(it.get("id"), str) or not it["id"]:
+        errs.append(f"{w}.id: missing")
+    elif it["id"] in seen_items:
+        errs.append(f"{w}.id: duplicate")
+    else:
+        seen_items.add(it["id"])
+    if not isinstance(it.get("title"), str) or not it["title"]:
+        errs.append(f"{w}.title: missing")
+    if it.get("subject") is not None and not isinstance(it["subject"], str):
+        errs.append(f"{w}.subject: not a string")
+    if it.get("tags") is not None and not (
+        isinstance(it["tags"], list) and all(isinstance(t, str) for t in it["tags"])
+    ):
+        errs.append(f"{w}.tags: not a list of strings")
+    _check_time(errs, f"{w}.created", it.get("created"))
+    if not _is_int(it.get("revision")) or it["revision"] < 1:
+        errs.append(f"{w}.revision: not a positive integer")
+    if it.get("thumb") is not None:  # no poster is allowed: a flat tile is shown
+        _check_thumb(errs, f"{w}.thumb", it["thumb"])
+    if it.get("look") is not None:
+        _check_file(errs, f"{w}.look", it["look"], dims=False)
+    models = it.get("models")
+    if not isinstance(models, list):
+        errs.append(f"{w}.models: not a list")
+        models = []
+    for j, m in enumerate(models):  # an empty list is "no model yet"
+        mw = f"{w}.models[{j}]"
+        if not isinstance(m, dict):
+            errs.append(f"{mw}: not an object")
+            continue
+        mid = m.get("id")
+        if not isinstance(mid, str) or not mid:
+            errs.append(f"{mw}.id: missing")
+        elif mid in seen_ids:
+            errs.append(f"{mw}.id: duplicate")
+        else:
+            seen_ids.add(mid)
+        if not isinstance(m.get("title"), str) or not m["title"]:
+            errs.append(f"{mw}.title: missing")
+        if not _is_int(m.get("revision")) or m["revision"] < 1:
+            errs.append(f"{mw}.revision: not a positive integer")
+        _check_file(errs, f"{mw}.file", m.get("file"), dims=False)
+        if m.get("thumb") is not None:
+            _check_thumb(errs, f"{mw}.thumb", m["thumb"])
+        if m.get("look") is not None:
+            _check_file(errs, f"{mw}.look", m["look"], dims=False)
+        view = m.get("view")
+        if view is not None and not (isinstance(view, dict) and all(
+                _is_num(view.get(k)) for k in ("yaw", "pitch") if k in view)):
+            errs.append(f"{mw}.view: yaw and pitch must be numbers")
+        motions = m.get("motions") or []
+        if not isinstance(motions, list):
+            errs.append(f"{mw}.motions: not a list")
+            motions = []
+        for k, mo in enumerate(motions):
+            ow = f"{mw}.motions[{k}]"
+            if not isinstance(mo, dict):
+                errs.append(f"{ow}: not an object")
+                continue
+            if not isinstance(mo.get("id"), str) or not mo["id"]:
+                errs.append(f"{ow}.id: missing")
+            elif mo["id"] in seen_ids:
+                errs.append(f"{ow}.id: duplicate")
+            else:
+                seen_ids.add(mo["id"])
+            if not isinstance(mo.get("title"), str) or not mo["title"]:
+                errs.append(f"{ow}.title: missing")
+            for field in ("duration", "fps"):
+                if mo.get(field) is not None and (not _is_num(mo[field]) or mo[field] <= 0):
+                    errs.append(f"{ow}.{field}: not a positive number")
+            if mo.get("loops") is not None and not isinstance(mo["loops"], bool):
+                errs.append(f"{ow}.loops: not true or false")
+            _check_file(errs, f"{ow}.file", mo.get("file"), dims=False)
+        prev = m.get("previous") or []
+        if not isinstance(prev, list):
+            errs.append(f"{mw}.previous: not a list")
+            prev = []
+        for k, p in enumerate(prev):
+            pw = f"{mw}.previous[{k}]"
+            if not isinstance(p, dict):
+                errs.append(f"{pw}: not an object")
+                continue
+            if not _is_int(p.get("revision")) or p["revision"] < 1:
+                errs.append(f"{pw}.revision: not a positive integer")
+            _check_time(errs, f"{pw}.created", p.get("created"))
+            _check_file(errs, f"{pw}.file", p.get("file"), dims=False)
+    for j, page in enumerate(it.get("pages") or []):
+        _check_page(errs, f"{w}.pages[{j}]", page, False, seen_ids)
+
+
+
 def validate_index(doc):
     """Contract problems as strings naming only positions and fields, never
     values, so a report about a private feed is safe to paste."""
     errs = []
     if not isinstance(doc, dict):
         return ["index: not a JSON object"]
-    if doc.get("version") != VERSION:
-        errs.append(f"version: expected {VERSION}")
+    if doc.get("version") not in READ_VERSIONS:
+        errs.append(f"version: expected one of {list(READ_VERSIONS)}")
     _check_time(errs, "generated", doc.get("generated"))
     items = doc.get("items")
     if not isinstance(items, list):
@@ -487,6 +821,9 @@ def validate_index(doc):
             errs.append(f"{w}: not an object")
             continue
         kind = it.get("kind")
+        if kind == MODEL_KIND and doc.get("version") == 3:
+            _check_model_item(errs, w, it, seen_items, seen_pages)
+            continue
         if kind not in KINDS:
             continue  # unknown kinds are skipped by the app, not an error
         if not isinstance(it.get("id"), str) or not it["id"]:
@@ -525,9 +862,30 @@ def validate_index(doc):
 
 
 def all_refs(doc):
-    """Every (what, file-or-thumb dict, is_video) the index points at."""
+    """Every (what, file-or-thumb dict, is_video) the index points at. `what`
+    is "thumb", "file" (a picture, clip or JSON file) or "model" (a USDZ)."""
     for it in doc.get("items", []):
-        if it.get("kind") not in KINDS:
+        kind = it.get("kind")
+        if kind == MODEL_KIND and doc.get("version") == 3:
+            if it.get("thumb"):
+                yield "thumb", it["thumb"], False
+            if it.get("look"):
+                yield "file", it["look"], False
+            for m in it.get("models") or []:
+                yield "model", m["file"], False
+                if m.get("thumb"):
+                    yield "thumb", m["thumb"], False
+                if m.get("look"):
+                    yield "file", m["look"], False
+                for mo in m.get("motions") or []:
+                    yield "model", mo["file"], False
+                for p in m.get("previous") or []:
+                    yield "model", p["file"], False
+            for page in it.get("pages") or []:
+                yield "file", page["file"], False
+                yield "thumb", page["thumb"], False
+            continue
+        if kind not in KINDS:
             continue
         yield "thumb", it["thumb"], False
         for group, video in (("pages", it["kind"] == "shot"), ("stills", False)):

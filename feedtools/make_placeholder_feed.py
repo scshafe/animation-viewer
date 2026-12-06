@@ -4,6 +4,8 @@ tests, previews and screenshots. Needs ffmpeg and ffprobe.
 
     python3 feedtools/make_placeholder_feed.py <out dir> [--variant NAME]
 
+Models are made by make_placeholder_model.py (a figure with a motion, a set of two options, a loose file).
+
 Variants (for the app's error states and the validator's tests):
   bad-json, future-version, missing-file, slow-start.
 Serve it for the simulator with: python3 -m http.server -d <out dir> 8080
@@ -12,12 +14,14 @@ Serve it for the simulator with: python3 -m http.server -d <out dir> 8080
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import feedlib  # noqa: E402
+import make_placeholder_model  # noqa: E402
 
 VARIANTS = ("bad-json", "future-version", "missing-file", "slow-start")
 
@@ -65,6 +69,28 @@ def make(out, variant=None):
     sheet(shots / "walk-test" / "frame-02.png", "640x360", 20)
     clip(shots / "spin" / "spin.mp4", 200)
     clip(shots / "loose-clip.mp4", 120)
+    models = out / "models"
+    # a model with a motion, a sidecar, a poster and an earlier export
+    fig = models / "example-figure"
+    make_placeholder_model.build(fig, name="example-figure")
+    sheet(fig / "example-figure.png", "480x480", 30)
+    (fig / "before").mkdir(exist_ok=True)
+    old = fig / "before" / "example-figure.usdz"
+    make_placeholder_model.write_usdz(old, "example-figure.usda", b"#usda 1.0\n(\n)\n")
+    (fig / "item.json").write_text(
+        json.dumps({"subject": "Example character", "tags": ["character"]}), encoding="utf-8")
+    # a set: two options in subfolders, one sidecar for the folder
+    option_set = models / "option-set"
+    for letter, hue in (("a", 90), ("b", 150)):
+        name = f"option-{letter}"
+        make_placeholder_model.build(option_set / name, name=name, look=False)
+        (option_set / name / f"{name}_swing.usdz").unlink()
+        sheet(option_set / name / f"{name}.png", "480x480", hue)
+    (option_set / "look.json").write_text(
+        json.dumps(make_placeholder_model.sidecar(), indent=2), encoding="utf-8")
+    (option_set / "item.json").write_text(json.dumps({"title": "Option set", "tags": ["head"]}), encoding="utf-8")
+    # a loose file with no poster and no sidecar
+    shutil.copy(option_set / "option-a" / "option-a.usdz", models / "loose-prop.usdz")
     index = feedlib.build_index(out, generated="2026-12-04T10:00:00Z")
     feedlib.write_index(out, index)
     if variant == "bad-json":
@@ -73,7 +99,8 @@ def make(out, variant=None):
         index["version"] = feedlib.VERSION + 1
         feedlib.write_index(out, index)
     elif variant == "missing-file":
-        (out / index["items"][0]["pages"][0]["file"]["path"]).unlink()
+        first = next(i for i in index["items"] if i.get("pages"))
+        (out / first["pages"][0]["file"]["path"]).unlink()
 
 
 def main(argv=None):

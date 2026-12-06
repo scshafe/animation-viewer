@@ -54,6 +54,43 @@ What `build_index.py` reads (contract version 2, `docs/feed-schema.json`):
 If the library's names still don't fit, change the rules in
 `feedtools/feedlib.py` (`Builder`) or tell me what the library does.
 
+### Models (contract version 3)
+
+`docs/design-3d.md` parts 7 and 11 are the contract; this is how
+`build_index.py` reads `models/`:
+
+- **A `.usdz` is a model** (the rest pose). `<model>_<motion>.usdz` (or
+  `-<motion>`) beside it is one of its motions: the same mesh and skeleton with
+  one baked animation. A file whose name continues another's that way is a
+  motion, so keep the rest file's name a prefix of its motions'.
+- **A folder under `models/` is one item**; **a set** is a folder with several
+  models, either loose in it or one subfolder each (`<set>/<option>/<option>.usdz`).
+  A `.usdz` directly in `models/` is an item of its own.
+- **Poster**: `<model>.png` (or `.jpg`) beside the model, else `poster.png` in
+  the same folder. It becomes the thumbnail (480 px). No poster is allowed: the
+  app shows a flat tile.
+- **Sidecar**: `look.json` in the item's folder is the item's; a model's own is
+  `<model>.json` (or a `look.json` in its subfolder), which overrides it.
+- **Motion times**: `duration`, `fps` and `loops` per motion come from a
+  `motions` map in the sidecar (or a `motions.json`), `{ "walk": { "duration": 1.0,
+  "fps": 24, "loops": true } }`, else from the USD text when the file's first
+  layer is `.usda`. Missing is allowed (the player reads it from the file) and
+  `check_feed.py` warns.
+- **Item facts**: an optional `item.json` in the item's folder:
+  `{ "title": "...", "subject": "...", "tags": ["character"] }`. Otherwise the
+  title is the folder or file name, no subject, no tags.
+- **Earlier exports**: `before/<same name>.usdz` next to a model is its
+  `previous` (for Compare).
+- **The version.** An index with any model items says `"version": 3`; one
+  without says 2, so the installed app keeps working until it reads 3. The app
+  on the phone must be the build that reads version 3 (milestone 1 of the
+  Kit) before a feed with models is published.
+- **Revisions** work as for sheets: a re-exported file keeps its path and gets a
+  new `version`, and the item's revision rises.
+- `check_feed.py` also checks every USDZ (stored zip, entries on 64-byte
+  boundaries, a USD layer first), prints counts and the total size in MB, and
+  warns about models without a sidecar, poster or motion duration.
+
 ## 2. Build the index
 
 Needs `python3`, `ffmpeg` and `ffprobe` on the machine that holds the library.
