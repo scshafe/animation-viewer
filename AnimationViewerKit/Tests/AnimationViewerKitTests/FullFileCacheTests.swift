@@ -149,4 +149,28 @@ final class FullFileCacheTests: XCTestCase {
                        ["https://feed.example/catalogue/a/p.png", "https://feed.example/catalogue/a/p.png"],
                        "the request is for the plain path; the version only names the saved copy")
     }
+
+    func testSavedCopyKeepsThePlayableEnding() throws {
+        let (cache, _) = makeCache()
+        let clip = try cache.store(bytes(10), forKey: "shots/a.mp4@abc123")
+        XCTAssertEqual(clip.pathExtension, "mp4")
+        let model = try cache.store(bytes(10), forKey: "models/b.USDZ@9")
+        XCTAssertEqual(model.pathExtension, "usdz")
+        XCTAssertEqual(try cache.store(bytes(1), forKey: "x/noending").pathExtension, "")
+        XCTAssertEqual(cache.keys(), ["shots/a.mp4@abc123", "models/b.USDZ@9", "x/noending"])
+        XCTAssertTrue(cache.contains("shots/a.mp4@abc123"))
+    }
+
+    func testOldNamesWithoutEndingAreRenamedOnFirstUse() throws {
+        let (cache, dir) = makeCache()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let old = dir.appendingPathComponent("shots%2Fa%2Emp4%40abc123")
+        try bytes(5).write(to: old)
+        XCTAssertEqual(cache.keys(), ["shots/a.mp4@abc123"])
+        let url = try XCTUnwrap(cache.url(forKey: "shots/a.mp4@abc123"))
+        XCTAssertEqual(url.pathExtension, "mp4")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: old.path))
+        XCTAssertEqual(try Data(contentsOf: url).count, 5)
+        XCTAssertEqual(cache.totalBytes(), 5)
+    }
 }

@@ -28,6 +28,7 @@ while [ $# -gt 0 ]; do
 done
 case "${STUB_BUILD:-ok}" in
   signing) echo "error: errSecInternalComponent"; exit 65 ;;
+  metal) echo "error: cannot execute tool 'metal' due to missing Metal Toolchain; use: xcodebuild -downloadComponent MetalToolchain"; exit 65 ;;
   fail) echo "/Users/someone/src/x.swift:3:1: error: boom for team Q7Z9K2M4XA"; exit 65 ;;
 esac
 mkdir -p "$dd/Build/Products/Debug-iphoneos/AnimationViewer.app"
@@ -235,6 +236,14 @@ class PhoneInstall(unittest.TestCase):
         self.assertEqual(r.returncode, 5, r.stdout)
         self.assertIn("boom", r.stdout)
         self.assertNotIn(TEAM, r.stdout)
+
+    def test_missing_metal_toolchain_is_explained(self):
+        self.sign()
+        r = self.go("--no-pull", STUB_BUILD="metal")
+        self.assertEqual(r.returncode, 5, r.stdout)
+        self.assertIn("Metal Toolchain", r.stdout)
+        self.assertIn("xcodebuild -downloadComponent MetalToolchain", r.stdout)
+        self.assertIn("RESULT: failed at step 'build' (exit 5): the build needs the Metal Toolchain", r.stdout)
 
     def test_install_and_launch_failures(self):
         self.sign()

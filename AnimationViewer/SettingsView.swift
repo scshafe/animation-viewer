@@ -40,6 +40,11 @@ struct SettingsView: View {
                         Text("Nothing loaded.").foregroundStyle(.secondary)
                     }
                 }
+                if let problem = model.lastPlaybackProblem {
+                    Section("Last playback problem") {
+                        Text(problem).font(.footnote.monospaced()).textSelection(.enabled)
+                    }
+                }
                 Section {
                     Button("Mark everything as seen") { model.markAllSeen() }
                 }
