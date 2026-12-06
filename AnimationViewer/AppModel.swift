@@ -124,14 +124,49 @@ final class AppModel {
 
     func hasFile(_ page: FeedPage) -> Bool { savedKeys.contains(page.file.cacheKey) }
 
+    func hasFile(_ file: FeedModelFile) -> Bool { savedKeys.contains(file.cacheKey) }
+
     /// Whether anything of the item is on this phone to open without the feed.
-    func hasAnyFile(_ item: FeedItem) -> Bool { item.allPages.contains(where: hasFile) }
+    func hasAnyFile(_ item: FeedItem) -> Bool {
+        item.allPages.contains(where: hasFile) || item.models.contains { hasFile($0.file) }
+    }
 
     // MARK: Pinning and prefetching
 
     func isPinned(_ page: FeedPage) -> Bool { pinnedKeys.contains(page.file.cacheKey) }
 
-    func isPinnedAny(_ item: FeedItem) -> Bool { item.allPages.contains(where: isPinned) }
+    func isPinned(_ file: FeedModelFile) -> Bool { pinnedKeys.contains(file.cacheKey) }
+
+    func isPinnedAny(_ item: FeedItem) -> Bool {
+        item.allPages.contains(where: isPinned) || item.models.contains { isPinned($0.file) }
+    }
+
+    /// The model files a "keep on this phone" covers: every model's rest file,
+    /// and its motions that are already on the phone (or all of them).
+    private func modelFilesToKeep(_ item: FeedItem, allMotions: Bool) -> [FeedModelFile] {
+        item.models.flatMap { entry in
+            [entry.file] + entry.motions.map(\.file).filter { allMotions || hasFile($0) }
+        }
+    }
+
+    func isModelPinned(_ item: FeedItem) -> Bool {
+        item.hasModel && item.models.allSatisfy { isPinned($0.file) }
+    }
+
+    /// Keeps an item's models on the phone (the rest files and the motions
+    /// already fetched, or every motion), or lets them go if they are all kept.
+    func toggleModelPin(_ item: FeedItem, allMotions: Bool = false) async {
+        if isModelPinned(item) && !allMotions {
+            for file in item.models.flatMap(\.allFiles) where isPinned(file) { unpin(key: file.cacheKey) }
+        } else {
+            for file in modelFilesToKeep(item, allMotions: allMotions) where !isPinned(file) {
+                if await fullFile(file: file) != nil, let saved = fullFiles.url(forKey: file.cacheKey) {
+                    _ = try? pinnedFiles.adopt(saved, forKey: file.cacheKey)
+                }
+            }
+        }
+        updateSaved()
+    }
 
     func isPinnedAll(_ item: FeedItem) -> Bool { !item.allPages.isEmpty && item.allPages.allSatisfy(isPinned) }
 
@@ -159,8 +194,9 @@ final class AppModel {
         }
     }
 
-    private func unpin(_ page: FeedPage) {
-        let key = page.file.cacheKey
+    private func unpin(_ page: FeedPage) { unpin(key: page.file.cacheKey) }
+
+    private func unpin(key: String) {
         if let kept = pinnedFiles.url(forKey: key) {
             _ = try? fullFiles.adopt(kept, forKey: key)
             fullFiles.evict(toLimit: cacheLimit, keeping: key)
@@ -191,8 +227,15 @@ final class AppModel {
         guard prefetchNew, base != nil, snapshot.state == .upToDate, !connection.isMetered else { return }
         let plan = PrefetchPlanner.plan(
             items: items, isNew: isNew, isSaved: hasFile, limit: cacheLimit, used: fullFiles.totalBytes())
-        guard !plan.isEmpty else { return }
+        let modelPlan = PrefetchPlanner.planModels(
+            items: items, isNew: isNew, isSaved: hasFile, limit: cacheLimit, used: fullFiles.totalBytes())
+        guard !plan.isEmpty || !modelPlan.isEmpty else { return }
         prefetchTask = Task { [weak self] in
+            // models first: they are what the app is for; rest files only
+            for file in modelPlan {
+                guard let self, !Task.isCancelled, !self.connection.isMetered else { return }
+                _ = await self.fullFile(file: file)
+            }
             for page in plan {
                 guard let self, !Task.isCancelled, !self.connection.isMetered else { return }
                 _ = await self.fullFile(for: page)
@@ -225,6 +268,8 @@ final class AppModel {
     func isNew(_ item: FeedItem) -> Bool { seen.isNew(item) }
 
     func newCount(_ kind: ItemKind) -> Int { seen.newCount(in: items, kind: kind) }
+
+    func newCount(_ kinds: Set<ItemKind>) -> Int { seen.newCount(in: items, kinds: kinds) }
 
     func markSeen(_ item: FeedItem) {
         if seen.markSeen(item) { seenStore.save(seen) }

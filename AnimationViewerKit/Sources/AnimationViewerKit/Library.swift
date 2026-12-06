@@ -33,17 +33,21 @@ public struct LibraryQuery: Equatable, Sendable {
     public var onlyNew = false
     public var tag: String?
     public var search = ""
+    /// Only items that have a 3D model (not the "no model yet" tiles).
+    public var onlyWithModel = false
 
-    public init(grouping: Grouping = .subject, onlyNew: Bool = false, tag: String? = nil, search: String = "") {
+    public init(grouping: Grouping = .subject, onlyNew: Bool = false, tag: String? = nil, search: String = "",
+                onlyWithModel: Bool = false) {
         self.grouping = grouping
         self.onlyNew = onlyNew
         self.tag = tag
         self.search = search
+        self.onlyWithModel = onlyWithModel
     }
 
     /// True when something narrows the list (the grouping alone does not).
     public var isFiltering: Bool {
-        onlyNew || tag != nil || !search.trimmingCharacters(in: .whitespaces).isEmpty
+        onlyNew || onlyWithModel || tag != nil || !search.trimmingCharacters(in: .whitespaces).isEmpty
     }
 }
 
@@ -54,7 +58,11 @@ public enum Library {
 
     /// The tags used by items of one kind, sorted.
     public static func tags(_ items: [FeedItem], kind: ItemKind) -> [String] {
-        Array(Set(items.filter { $0.kind == kind }.flatMap(\.tags))).sorted()
+        tags(items, kinds: [kind])
+    }
+
+    public static func tags(_ items: [FeedItem], kinds: Set<ItemKind>) -> [String] {
+        Array(Set(items.filter { kinds.contains($0.kind) }.flatMap(\.tags))).sorted()
     }
 
     /// Items of one kind, filtered by the query and grouped (design section 8).
@@ -64,9 +72,19 @@ public enum Library {
         _ items: [FeedItem], kind: ItemKind, query: LibraryQuery = LibraryQuery(),
         isNew: (FeedItem) -> Bool = { _ in false }, calendar: Calendar = .current
     ) -> [LibrarySection] {
+        sections(items, kinds: [kind], query: query, isNew: isNew, calendar: calendar)
+    }
+
+    /// The Models home lists several kinds in one grid: model items and the
+    /// sheets that have no model yet.
+    public static func sections(
+        _ items: [FeedItem], kinds: Set<ItemKind>, query: LibraryQuery = LibraryQuery(),
+        isNew: (FeedItem) -> Bool = { _ in false }, calendar: Calendar = .current
+    ) -> [LibrarySection] {
         let words = query.search.lowercased().split(separator: " ").map(String.init)
         let kept = items.filter { item in
-            guard item.kind == kind else { return false }
+            guard kinds.contains(item.kind) else { return false }
+            if query.onlyWithModel, !item.hasModel { return false }
             if query.onlyNew, !isNew(item) { return false }
             if let tag = query.tag, !item.tags.contains(tag) { return false }
             let text = ([item.title, item.subject ?? ""] + item.tags + item.pages.map(\.title) + item.models.map(\.title))

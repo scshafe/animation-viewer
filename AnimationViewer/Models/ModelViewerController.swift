@@ -12,6 +12,23 @@ enum ModelFocus: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+/// The camera angles shared by the models of a set, so the next one opens
+/// from the side the last one was left at.
+@MainActor
+final class SetCamera {
+    var angles: ModelView?
+}
+
+/// Lets the display link call the controller without keeping it alive.
+private final class TickProxy: NSObject {
+    weak var target: ModelViewerController?
+    init(_ target: ModelViewerController) { self.target = target }
+    @MainActor @objc func tick(_ link: CADisplayLink) {
+        guard let target else { link.invalidate(); return }
+        target.tick(link)
+    }
+}
+
 /// Shows one USDZ model in SceneKit with the Look menu's choices applied.
 /// Look-agnostic: with the defaults it draws what the file carries (colours,
 /// textures, its own outline shell one-sided) and adds nothing. The app's toon
@@ -34,6 +51,7 @@ final class ModelViewerController: NSObject, PlaybackControlling {
         }
     }
 
+    @ObservationIgnored var sharedCamera: SetCamera?
     @ObservationIgnored private weak var view: SCNView?
     @ObservationIgnored private var scene: SCNScene?
     @ObservationIgnored private var look = ModelLook()
@@ -95,7 +113,7 @@ final class ModelViewerController: NSObject, PlaybackControlling {
         }
         look = ModelLook(data: sidecar)
         scene = loaded
-        viewAngles = start ?? ModelView(yaw: 25, pitch: 12)
+        viewAngles = sharedCamera?.angles ?? start ?? ModelView(yaw: 25, pitch: 12)
         var lines = ["source: \(source)"]
         if sidecar == nil {
             lines.append("sidecar: none (the file is shown as it is)")
@@ -271,16 +289,26 @@ final class ModelViewerController: NSObject, PlaybackControlling {
         view.rendersContinuously = true
         bind()
         if link == nil {
-            let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+            let link = CADisplayLink(target: TickProxy(self), selector: #selector(TickProxy.tick(_:)))
             link.add(to: .main, forMode: .common)
             self.link = link
         }
     }
 
+    /// Pauses, and remembers where the camera was for the next model of a set.
     func stop() {
-        link?.invalidate()
-        link = nil
         clock.setPlaying(false)
+        if isLoaded, let angles = currentAngles() { sharedCamera?.angles = angles }
+    }
+
+    /// The camera's yaw and pitch around the orbit target, in degrees.
+    func currentAngles() -> ModelView? {
+        guard let view, let node = view.pointOfView?.presentation else { return nil }
+        let target = view.defaultCameraController.target
+        let dx = node.position.x - target.x, dy = node.position.y - target.y, dz = node.position.z - target.z
+        let length = (dx * dx + dy * dy + dz * dz).squareRoot()
+        guard length > 0 else { return nil }
+        return ModelView(yaw: Double(atan2(dx, dz)) * 180 / .pi, pitch: Double(asin(max(-1, min(1, dy / length)))) * 180 / .pi)
     }
 
     func resetCamera() {
@@ -290,6 +318,20 @@ final class ModelViewerController: NSObject, PlaybackControlling {
         view.pointOfView = cameraNode
         view.allowsCameraControl = true
         view.defaultCameraController.target = targets[focus] ?? SCNVector3Zero
+    }
+
+    /// Turns the camera to these angles around the current target, keeping its distance.
+    func applyAngles(_ angles: ModelView) {
+        guard let view, let node = view.pointOfView else { return }
+        let target = view.defaultCameraController.target
+        let dx = node.position.x - target.x, dy = node.position.y - target.y, dz = node.position.z - target.z
+        let length = (dx * dx + dy * dy + dz * dz).squareRoot()
+        guard length > 0 else { return }
+        let yaw = Float(angles.yaw) * .pi / 180, pitch = Float(angles.pitch) * .pi / 180
+        node.position = SCNVector3(target.x + length * sin(yaw) * cos(pitch),
+                                   target.y + length * sin(pitch),
+                                   target.z + length * cos(yaw) * cos(pitch))
+        node.look(at: target)
     }
 
     private func bind() {
@@ -304,7 +346,7 @@ final class ModelViewerController: NSObject, PlaybackControlling {
         restyle()
     }
 
-    @objc private func tick(_ link: CADisplayLink) {
+    func tick(_ link: CADisplayLink) {
         guard let view else { return }
         if !options.lightFixedToView { updateLight() }
         if options.outline == .appHull { updateHull() }

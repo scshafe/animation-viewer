@@ -40,6 +40,10 @@ struct ModelSceneView: UIViewRepresentable {
 /// transport. The Look menu holds the debug routes (design 3d parts 3 and 4).
 struct ModelViewerView: View {
     let source: ModelSource
+    /// Shared by the models of a set; nil for a model on its own.
+    var camera: SetCamera?
+    /// A set's pages open only when they are the one on screen.
+    var isCurrent = true
     @Environment(AppModel.self) private var model
     @State private var controller = ModelViewerController()
     @State private var poster: UIImage?
@@ -88,7 +92,15 @@ struct ModelViewerView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { lookMenu } }
         .sheet(isPresented: $showInfo) { infoSheet }
-        .task { await open() }
+        .task(id: isCurrent) {
+            if isCurrent {
+                controller.sharedCamera = camera
+                if !controller.isLoaded { await open() }
+                if let angles = camera?.angles, controller.isLoaded { controller.applyAngles(angles) }
+            } else {
+                controller.stop()
+            }
+        }
         .onDisappear { controller.stop() }
     }
 
@@ -174,37 +186,5 @@ struct ModelViewerView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showInfo = false } } }
         }
         .presentationDetents([.medium, .large])
-    }
-}
-
-/// A plain list of the model items in the feed, so the viewer can be tried on
-/// real models before the Models home screen exists (milestone 3 replaces it).
-struct ModelDebugList: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let items = model.items.filter { $0.kind == .model }
-        List {
-            if items.isEmpty {
-                Text("The feed has no models yet.").foregroundStyle(.secondary)
-            }
-            ForEach(items) { item in
-                Section(item.title) {
-                    if item.models.isEmpty { Text("No model yet").foregroundStyle(.secondary) }
-                    ForEach(item.models) { entry in
-                        NavigationLink {
-                            ModelViewerView(source: .feed(item: item, model: entry))
-                        } label: {
-                            VStack(alignment: .leading) {
-                                Text(entry.title)
-                                Text("\(ByteCountFormatter.string(fromByteCount: entry.file.bytes, countStyle: .file)), \(entry.motions.count) motions")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        .navigationTitle("Models in the feed")
     }
 }

@@ -347,6 +347,9 @@ public struct FeedItem: Codable, Equatable, Hashable, Identifiable, Sendable {
     /// the app shows its poster and says so.
     public var isNoModelYet: Bool { kind == .model && models.isEmpty }
 
+    /// At least one model to turn.
+    public var hasModel: Bool { !models.isEmpty }
+
     /// More than one model: swiped between in the viewer.
     public var isSet: Bool { models.count > 1 }
 
