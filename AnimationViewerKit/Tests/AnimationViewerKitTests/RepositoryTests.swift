@@ -187,13 +187,13 @@ final class AssetsAndLibraryTests: XCTestCase {
 
     func testSectionsAreBySubjectNewestFirstWithUngroupedLast() {
         let items = [
-            item("a1", .shot, subject: "Alpha", day: 1),
-            item("a2", .shot, subject: "Alpha", day: 5),
-            item("b1", .shot, subject: "Beta", day: 9),
-            item("u1", .shot, subject: nil, day: 20),
+            item("a1", .model, subject: "Alpha", day: 1),
+            item("a2", .model, subject: "Alpha", day: 5),
+            item("b1", .model, subject: "Beta", day: 9),
+            item("u1", .model, subject: nil, day: 20),
             item("s1", .shot, subject: "Alpha", day: 30),
         ]
-        let sections = Library.sections(items, kind: .shot)
+        let sections = Library.sections(items, kind: .model)
         XCTAssertEqual(sections.map(\.title), ["Beta", "Alpha", "Ungrouped"])
         XCTAssertEqual(sections[1].items.map(\.id), ["a2", "a1"])
         XCTAssertEqual(Library.sections(items, kind: .shot).map(\.title), ["Alpha"])
