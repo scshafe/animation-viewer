@@ -49,6 +49,59 @@ struct ModelViewerView: View {
     @State private var poster: UIImage?
     @State private var problem: String?
     @State private var showInfo = false
+    /// The motion shown: nil is the rest pose.
+    @State private var motionID: String?
+    @State private var fetchingMotion = false
+    @State private var motionProblem: String?
+    @State private var restURL: URL?
+    @State private var sidecarData: Data?
+
+    private var feedModel: FeedModel? {
+        if case .feed(_, let entry) = source { return entry }
+        return nil
+    }
+
+    private func motionPicker(_ entry: FeedModel) -> some View {
+        Picker("Motion", selection: $motionID) {
+            Text("Rest pose").tag(String?.none)
+            ForEach(entry.motions) { motion in
+                Text(motion.title).tag(String?.some(motion.id))
+            }
+        }
+        .pickerStyle(.menu)
+        .padding(.horizontal, 12).padding(.vertical, 2)
+        .background(.regularMaterial, in: Capsule())
+        .padding(.top, 8)
+        .disabled(!controller.isLoaded || fetchingMotion)
+        .overlay { if fetchingMotion { ProgressView() } }
+        .onChange(of: motionID) { _, newValue in
+            Task { await show(motion: newValue) }
+        }
+    }
+
+    /// Switches between the rest pose and a motion (a complete USDZ with the
+    /// same mesh), keeping the camera where it is.
+    private func show(motion id: String?) async {
+        guard case .feed(_, let entry) = source else { return }
+        controller.stop()
+        guard let id, let motion = entry.motions.first(where: { $0.id == id }) else {
+            if let restURL {
+                controller.load(modelAt: restURL, sidecar: sidecarData, source: "feed", view: entry.view, keepCamera: true)
+            }
+            return
+        }
+        fetchingMotion = true
+        defer { fetchingMotion = false }
+        guard let url = await model.fullFile(file: motion.file) else {
+            problemText("Couldn't fetch this motion from the feed.")
+            motionID = nil
+            return
+        }
+        controller.load(modelAt: url, sidecar: sidecarData, source: "feed, motion \(motion.title)", view: entry.view,
+                        frameRate: motion.fps, keepCamera: true, autoplay: true, loops: motion.loops)
+    }
+
+    private func problemText(_ text: String) { motionProblem = text }
 
     private var title: String {
         switch source {
@@ -74,6 +127,7 @@ struct ModelViewerView: View {
                 }
             }
             VStack {
+                if let entry = feedModel, !entry.motions.isEmpty { motionPicker(entry) }
                 if controller.canFocusHead {
                     Picker("Orbit around", selection: $controller.focus) {
                         ForEach(ModelFocus.allCases) { Text($0.rawValue).tag($0) }
@@ -92,6 +146,9 @@ struct ModelViewerView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { lookMenu } }
         .sheet(isPresented: $showInfo) { infoSheet }
+        .alert("Motion", isPresented: Binding(get: { motionProblem != nil }, set: { if !$0 { motionProblem = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(motionProblem ?? "") }
         .task(id: isCurrent) {
             if isCurrent {
                 controller.sharedCamera = camera
@@ -130,6 +187,8 @@ struct ModelViewerView: View {
             if let look = item.look(for: entry), let lookURL = await model.fullFile(file: look) {
                 sidecar = try? Data(contentsOf: lookURL)
             }
+            restURL = url
+            sidecarData = sidecar
             controller.load(modelAt: url, sidecar: sidecar, source: "feed", view: entry.view)
             if controller.isLoaded { model.markSeen(item) } else { problem = "SceneKit could not read this model." }
         }
