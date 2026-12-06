@@ -393,6 +393,7 @@ struct ModelSetView: View {
     @State private var selection: String
     @State private var camera = SetCamera()
     @State private var companions = false
+    @State private var comparing = false
 
     init(item: FeedItem) {
         self.item = item
@@ -430,6 +431,10 @@ struct ModelSetView: View {
                                 Task { await model.toggleModelPin(item, allMotions: true) }
                             }
                         }
+                        if CompareSide.canCompare(item) {
+                            Button(item.isSet ? "Compare two of these" : "Compare with an earlier export",
+                                   systemImage: "square.split.2x1") { comparing = true }
+                        }
                         if !item.pages.isEmpty {
                             Button("Pictures and video", systemImage: "photo.on.rectangle") { companions = true }
                         }
@@ -439,6 +444,7 @@ struct ModelSetView: View {
                 }
             }
             .navigationDestination(isPresented: $companions) { ItemPagesView(item: item) }
+            .fullScreenCover(isPresented: $comparing) { ModelCompareView(item: item) }
         }
     }
 
