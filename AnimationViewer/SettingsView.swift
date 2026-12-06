@@ -26,6 +26,14 @@ struct SettingsView: View {
                 } footer: {
                     Text("The phone must be on the tailnet to reach it.")
                 }
+                Section {
+                    NavigationLink("Models in the feed") { ModelDebugList() }
+                    NavigationLink("Placeholder figure (bundled)") { ModelViewerView(source: .bundled) }
+                } header: {
+                    Text("3D models (debug)")
+                } footer: {
+                    Text("Until the Models home screen exists. The Look menu inside the viewer holds the outline and shading routes.")
+                }
                 Section("Feed") {
                     if let index = model.snapshot.index {
                         LabeledContent("Updated", value: index.generated.formatted(date: .abbreviated, time: .shortened))

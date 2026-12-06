@@ -212,6 +212,14 @@ final class AppModel {
         return url
     }
 
+    /// A model, motion or sidecar file: saved, or downloaded now. nil if neither.
+    func fullFile(file: FeedModelFile) async -> URL? {
+        guard let base else { return nil }
+        let url = try? await assets.fullFile(base: base, file: file, limit: cacheLimit)
+        updateSaved()
+        return url
+    }
+
     // MARK: New
 
     func isNew(_ item: FeedItem) -> Bool { seen.isNew(item) }
