@@ -4,9 +4,10 @@
 
 - An iPhone app for viewing the owner's private animation library: catalogue
   sheets (stills) and shots (clips). `docs/brief.md` is fixed: read it first.
-- Your first PR is `docs/design.md`, with an "Owner decisions" section. Open
-  it and do not merge it. Nothing is built past the skeleton until the owner
-  accepts the design.
+- The app is a 3D model viewer with finished shots as video:
+  `docs/design.md` (feed, cache, player) and `docs/design-3d.md` (models) are
+  accepted and built. Design changes are a proposal PR with an "Owner
+  decisions" section, not merged until the owner accepts.
 - View only in v1: the app never writes anything back to the library.
 - The app reads a read-only feed on the owner's tailnet that the owner
   session publishes. It is not live yet. The design states what the feed
