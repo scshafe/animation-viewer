@@ -1,11 +1,14 @@
 # animation-viewer: 3D models (design)
 
-Status: **proposed, not accepted** (issue #16). No app code goes on `main`
-until the owner accepts it. Revised after the library's findings (Part 9); a
-throwaway prototype of milestone 0 is on the branch `proto-3d`, never to be
-merged. It extends
-[design.md](design.md) (the feed contract, the cache, the player) and does not
-change what is built.
+Status: **proposed, not accepted** (issues #16 and #20). No app code goes on
+`main` until the owner accepts it; after that the work is planned milestones on
+`main` (Part 10), not a throwaway. Revised twice: for the library's findings
+(Part 9), and for the owner's direction that **the app becomes the 3D viewer**
+(issue #20; Parts 1 and 7 are rewritten, Parts 11 and 10 are new or changed).
+The prototype of the first milestone is on the branch `proto-3d`; its code is
+the starting point of the viewer, not something to merge as it stands. It extends
+[design.md](design.md) (the cache, the player, the v2 feed) and changes what
+is built only as Part 1 says.
 
 The owner's request: turn a character with a finger and see it from every
 side, still looking like the library's flat-colour, dark-outline cartoon style,
@@ -20,16 +23,78 @@ from running them (no Swift on this machine); where I am unsure I say so, and
 milestone 0 is a throwaway prototype that settles those points on the phone
 before anything is built for real.
 
-## 1. Approach in one paragraph
+## 1. The app is the 3D viewer
 
-A model is a third kind of item beside sheets and shots: a **USDZ file in the
-feed** (with a skeleton animation inside, when it has one, and a small sidecar
-JSON beside it), shown by a SceneKit view the app owns. The app shows the file
-as the library made it (flat colours, the shell outline drawn one-sided, the
-ground parts), and can instead draw the look itself: two-tone toon shading that
-follows a light fixed to the view, and an outline of constant screen width. One
-finger orbits, a pinch zooms, two fingers pan, a double tap resets. A model with
-a motion gets the same scrub, step, speed and loop controls as the clip player.
+The owner's words (issue #20): "Can we make the 3D viewing the only method for
+the app?" My reading, which he has been told and has one question left on
+(decision 1): everything that is an **object or a motion is shown as a model**
+(characters, heads, hands, props, a character doing a motion), and **finished
+shots stay video**, because a shot is a composed picture (camera, set,
+several characters, timing) and its sets alone are bigger than a character.
+Stills remain only as posters and thumbnails.
+
+**How a model is drawn** (Parts 2 to 6, unchanged): a USDZ file from the feed,
+shown by a SceneKit view the app owns, the file's own look by default (flat
+colours, its shell outline drawn one-sided, optional ground parts), the app's
+toon shading and constant-width outline as alternatives kept behind a debug
+switch until the owner has seen both. One finger orbits, a pinch zooms, two
+fingers pan, a double tap resets; a model with a motion gets the clip player's
+scrub, step, speed and loop controls.
+
+### 1.1 What the screens become
+
+- **Home is Models.** The app opens on a grid of posters (the library's
+  rendered thumbnail of each item), grouped by subject, newest first, with the
+  tag chips, "New" filter and search of design.md 8 as they are. Tapping a tile
+  shows the poster at once and the model when it has arrived (Part 7 on size).
+- **A set is what a sheet was.** A sheet showed several options, or several
+  angles, of one thing. Angles stop being a thing (you turn the model).
+  Options become **a set: one tile, several models**. The viewer swipes
+  between them, as it swiped between a sheet's pages, with a small title strip
+  and a dot row; the camera angle you settled on carries over to the next model
+  so they are judged from the same side.
+- **Compare keeps its place, for models.** Two models side by side (stacked
+  in portrait), picked from the set (or two revisions, below), with **one
+  shared camera** (turn one, both turn), one shared clock (play, scrub, step
+  and speed drive both) and the same loop switch. This replaces the sheet wipe
+  and the clip pair. Both are loaded whole, so it is two files of 1 to 5 MB, no
+  more than a clip pair was. Two revisions of one model are compared the way
+  design.md 7.2 compares renders, if the library keeps old exports under
+  `previous` (optional, decision 5).
+- **What happens to Sheets and Shots, under each answer to decision 1:**
+
+| | A: 3D for everything except finished shots (recommended) | B: nothing but 3D |
+|---|---|---|
+| Home | Models | Models |
+| Sheets tab | gone: a v2 sheet appears in the Models grid as a poster tile "No model yet" and opens in the existing zoomable picture viewer; the sheet viewer's code is kept for that, and for a model's picture companions | the same |
+| Shots tab | stays, second tab, as built (player, prefetch, Compare for clips, the saved-copy cache) | leaves the app. v2 shot items are not shown (Settings says how many are hidden); the clip player, its prefetch and clip Compare are deleted in a last cleanup PR, once the library can export scenes (a set plus camera as USDZ) |
+| A model's companion video | a "Shot" strip in the model's viewer opens the existing player | not offered |
+
+- **"New" and the cache for models.** *New* is unchanged: an item is new when
+  its `revision` is higher than the last one opened (design.md 7.1); the badge
+  and filter are the same, and a set is new if any of its models changed. The
+  cache is the same full-file cache, one file per model and per motion, kept
+  under its path and version, with the file's `.usdz` ending (the saved copy's
+  name must keep it: that was the shot failure of issue #19, and SceneKit and
+  the system viewer pick a file's type from its name). A model is fetched whole
+  (USDZ is a zip and cannot start from a range read) with a progress bar, a
+  motion when chosen. **Pinning** an item pins its models and the motions already
+  fetched, with a "Pin all motions" choice for the ones not yet fetched. The
+  prefetch of new items fetches **rest files only** (never motions, never above
+  25 MB, never on a metered connection). At 1.2 to 1.5 MB per rest file and
+  per motion the whole hand-picked set of a project fits in the 2 GB default;
+  the Settings screen already shows the use.
+- **Before the library has published a model for an item.** The tile and the
+  viewer show the poster (or, with none, a flat tile with the title) and the
+  words "No model yet"; nothing is blank, and a v2 feed (no models at all) still
+  fills the grid with posters of its sheets and shots. The grid's filter chip
+  "Has model" lets the owner look at only what turns.
+- **Settings.** The feed address, the cache, "Mark all as seen", the last
+  playback problem (issue #19) as now, and a **Look (debug)** section: the
+  outline route (file shell / flipped / app hull / none), the shading (as in the
+  file / app toon), the tone-colour reading and the ground switch from the
+  prototype. It stays until the owner has seen both routes on a real model,
+  then goes with the losing options.
 
 ## 2. How the app draws a model
 
@@ -183,80 +248,81 @@ which every route above draws and animates. What this means for the app:
 
 ## 7. The feed: contract version 3
 
-Additive, and honest about the version: a feed with models says `"version": 3`;
-the app reads **2 and 3** (a v2 feed has no models and works as today). (Old
-apps skip unknown kinds, so a model kind inside v2 would be tolerated, but the
-shape of the index is changing, so the number changes with it.)
+Version 3 is the main contract, with **models first**: a feed says
+`"version": 3`, and the app reads **2 and 3**, so it does not go blank while
+the library catches up. A v3 feed is a v2 feed plus a new item kind, `model`;
+`sheet` and `shot` items keep their v2 shape unchanged, so the library can
+publish models folder by folder and leave the rest as it is. A v2 feed (no
+models) shows posters with "No model yet". (The index's shape is changing, so
+the number changes with it.)
 
 ```json
 {
   "id": "folder-hash", "kind": "model", "title": "Example figure",
   "created": "2026-12-05T10:00:00Z", "revision": 2,
+  "subject": "Example character", "tags": ["character"],
   "thumb": { "path": "thumbs/<id>-<hash>.jpg", "width": 480, "height": 480 },
-  "model": {
-    "file":  { "path": "models/example-figure/example-figure.usdz",
-               "type": "model/vnd.usdz+zip", "bytes": 4210000, "version": "9f2c41aa07be" },
-    "sidecar": { "path": "models/example-figure/example-figure.json",
-                 "type": "application/json", "bytes": 1800, "version": "5d0e77a1c2b9" },
-    "view":  { "yaw": 30, "pitch": 10 },
-    "motions": [
-      { "id": "walk", "title": "Walk", "duration": 1.0, "fps": 24, "loops": true,
-        "file": { "path": "models/example-figure/example-figure_walk.usdz",
-                  "type": "model/vnd.usdz+zip", "bytes": 4290000, "version": "1a7be0c3d455" } }
-    ]
-  },
-  "subject": "…", "tags": ["…"]
+  "look": { "path": "models/example-figure/look.json",
+            "type": "application/json", "bytes": 1800, "version": "5d0e77a1c2b9" },
+  "models": [
+    {
+      "id": "file-hash", "title": "Example figure", "revision": 2,
+      "file": { "path": "models/example-figure/example-figure.usdz",
+                "type": "model/vnd.usdz+zip", "bytes": 1400000, "version": "9f2c41aa07be" },
+      "thumb": { "path": "thumbs/<id>-<hash>.jpg", "width": 480, "height": 480 },
+      "view": { "yaw": 30, "pitch": 10 },
+      "look": null,
+      "motions": [
+        { "id": "walk", "title": "Walk", "duration": 1.0, "fps": 24, "loops": true,
+          "file": { "path": "models/example-figure/example-figure_walk.usdz",
+                    "type": "model/vnd.usdz+zip", "bytes": 1450000, "version": "1a7be0c3d455" } }
+      ],
+      "previous": []
+    }
+  ],
+  "pages": []
 }
 ```
 
-- `file` is the static model (rest pose). Each **motion is a complete USDZ**
-  (mesh, materials and that one animation), because one USD stage binds one
-  animation to a skeleton and merging animations in the app is not reliable.
-  The cost is the mesh bytes repeated per motion; if that hurts, the library can
-  ship fewer motions. `motions` may be empty.
-- `sidecar` and `view` are optional. The **sidecar** is the library's small
-  JSON beside the model: per-material tones, light direction, switch point,
-  page and ground colours, outline width. Its real name and shape are still
-  to be confirmed; the prototype reads a guess (below) leniently, ignoring
-  what it does not know, and the schema will follow what the library writes.
-  The poster `thumb` is rendered by the library; a placeholder icon is used if
-  it is absent.
+- An **item** is a tile: one model, or a **set** of related models (options
+  to compare), with a cover `thumb`, a `revision` that rises with anything in it,
+  and optional `subject` and `tags` for grouping (design.md 8). `models` may be
+  empty: the item is then a poster with "No model yet".
+- A **model** is one USDZ rest file (the static pose). Each **motion is a
+  complete USDZ** (mesh, materials and that one animation) because one USD stage
+  binds one animation to a skeleton and merging animations in the app is not
+  reliable; the cost is the mesh bytes repeated per motion. `motions` may be
+  empty. `view` is the optional starting camera. `previous` lists earlier
+  exports for Compare (optional; as in v2, newest first).
+- **`look`** is the sidecar (below): on the item (one `look.json` for the
+  folder) or on a model, which overrides it. Both optional: a model without
+  one is shown as the file is.
+- **`pages`** are optional companions in the v2 shape: stills (a contact sheet)
+  and, under decision 1 answer A, clips (a finished shot of this character).
+  They open in the picture viewer and the clip player the app already has.
 - `file.version` and `revision` work exactly as for sheets (design.md 2.3): a
-  re-exported model in place gets a new version, the item's revision rises, it
-  is "new" again, and the phone fetches the file again.
-- **Folder convention** for the generator (to be confirmed against what the
-  library exports): `models/<name>/` is one item; the `.usdz` named like the
-  folder is the rest file; `<name>_<motion>.usdz` are its motions; `poster.png`
-  or `poster.jpg` is the poster; `look.json` is the sidecar for the folder. Loose `.usdz` files are items of
-  their own.
-- **Caching:** a model is fetched **whole** (USDZ is a zip and cannot start
-  from a range read), with a progress bar, then kept under the same full-file
-  cache as sheets and clips and the same 2 GB limit, keyed by path and version.
-  Tapping a model shows the poster at once and the model when ready. Motions are
-  fetched when chosen. At 1.2 to 1.5 MB per character (about 30k triangles) the
-  size is small; the limits below are cheap insurance. **Pinning** works as for clips (the model and the
-  motions that were fetched). **Prefetch** of new items skips models over a size
-  limit (default 25 MB, a setting) and never fetches them on a metered
-  connection. **New** is the same revision rule and badge as everywhere.
-- **Tools:** `feedlib.py` builds `model` items (poster thumbnails by the same
-  hashing rule), `check_feed.py` learns version 3: file exists, size and
-  version match, the file is a valid USDZ (an uncompressed zip, entries aligned
-  to 64 bytes, a USD layer first), motions have durations, the poster exists,
-  plus the existing ETag and range checks on a URL. `docs/feed-schema.json`
-  gains the model definition behind `version: 3`.
+  re-exported model in place gets a new version, the item's revision rises, it is
+  "new" again, and the phone fetches the file again.
+- **Tools:** `feedlib.py` builds `model` items (posters by the same hashing
+  rule), `check_feed.py` learns version 3: files exist, size and version match,
+  each file is a valid USDZ (an uncompressed zip, entries aligned to 64 bytes, a
+  USD layer first), motions have durations, posters exist, plus the existing ETag
+  and range checks on a URL. `docs/feed-schema.json` gains the model definition
+  behind `version: 3`.
 
 **The sidecar (the library's real shape):** one `look.json` per folder, beside
 the models (not one per model). Top level: `style` (text), `background` and
-`ground` (`[r, g, b]`, 0 to 1), `outline_width` (the shell's width, in model
-units), `light_towards` (`[x, y, z]`), `light_dot_step` (about 0.0714), `note`
-(text), and `materials`: `{ "<material name>": { "base": [r, g, b], "shade":
-[r, g, b], "light_dot": number } }`, where `base` is the lit tone and `shade` the
-shadow tone. Still open with the library: whether the colour triples are linear
-or sRGB, and which space `light_towards` is in. The reader (in the Kit, with
-tests) ignores unknown fields, derives a shade when one is missing, and also
-still accepts my earlier guessed shape; the prototype has switches for both open
-questions (sRGB or as given; light fixed to the view or a world direction).
-The app looks for `<model>.json` first, then `look.json` in the model's folder.
+`ground` (`[r, g, b]`, 0 to 1, **linear**: `colour_space` says so), `outline_width`
+(the shell's width, in model units), `light_towards_view` (`[x, y, z]`, a
+direction in **view space**, which is what the app uses; `light_space` says
+`view`), `light_towards` (the authoring world's direction, Z up, for
+reference only), `light_dot_step` (about 0.0714), `note` (text), and
+`materials`: `{ "<material name>": { "base": [r, g, b], "shade": [r, g, b],
+"light_dot": number } }`, where `base` is the lit tone and `shade` the shadow
+tone. The reader (in the Kit, with tests) ignores unknown fields, derives a
+shade when one is missing, and still accepts my earlier guessed shape. The
+app looks for the model's own `look`, then the item's, and, for a loose URL,
+`<model>.json` then `look.json` in the folder.
 
 ## 8. The placeholder model
 
@@ -296,77 +362,104 @@ SceneKit shows the blend shapes (the prototype answers).
 
 ## 10. Milestones
 
-Each is its own PR, as before; "check" is what needs the owner on the phone.
+Planned work on `main`, each its own PR, once the owner accepts this design.
+"Check" is what needs the owner on the phone. Milestone 0 is done, on `proto-3d`:
+the prototype (Settings, "3D prototype") with the switches for the outline and
+shading routes; it is waiting for the owner's report from the phone, which can
+change the defaults below.
 
-0. **Throwaway prototype**, built, on the branch `proto-3d`, never merged: a
-   debug screen (Settings, "3D prototype") that loads one USDZ from a pasted
-   URL, or the bundled placeholder, plus its sidecar if present; orbit, zoom,
-   reset; play, scrub and step; switches for the outline (file shell one-sided /
-   the other side / app constant-width hull / none), the shading (as in the file / app toon) and the ground. It
-   answers: does the outline hold at zoom and on thin parts, does the toon look
-   right turning, can a motion be scrubbed and stepped, does SceneKit see the
-   blend shapes. *Check:* install with
-   `scripts/phone-install-helper.sh run --ref <branch>`; say what it looks like.
-1. **Contract and fixtures**, no screens: schema v3, generator, placeholder
-   model, `check_feed.py`, the Kit's model types and tests, the SceneKit load
-   check in CI. *Check:* the owner session runs `check_feed.py` on a feed with a
-   placeholder model.
-2. **The viewer**: a model opened from a hard-wired list, USDZ loaded from the
-   cache, orbit, zoom, pan, reset, background and disc, shading and outline as
-   decided, the Look menu. *Check:* the look on a real model once the library has
-   one in the feed.
-3. **Motions**: picker, play, loop, scrub, step, speed, sharing the clip
-   player's control bar through the existing `PlaybackControlling`. *Check:* a
-   walk cycle scrubs and steps on the phone.
-4. **In the app**: the Models tab (or section), badges, "new", pin, prefetch
-   rules, cache accounting, offline open. *Check:* open a pinned model with no
-   connection.
-5. **Polish from what the real models show**: decal fade, line tuning, the
-   system viewer button, iPad layout if accepted.
+1. **Contract and fixtures**, no screens: schema v3 (models, sets, `look`,
+   `pages`), the Kit's feed types reading 2 and 3 (a v2 feed unchanged), the
+   placeholder generator extended to a set of two models with a motion each and a
+   v2 feed beside it, `check_feed.py`, the SceneKit load check in CI (kept from
+   the prototype). *Check:* the owner session runs `check_feed.py` on a feed with
+   placeholder models.
+2. **The viewer, promoted from the prototype**: the controller and look types
+   move into the Kit and the app target as the model viewer, opened from the
+   cache by a file's path and version; defaults taken from the library's
+   recommendation unless the phone shows otherwise (the file's shell one-sided,
+   shade as in the file, ground optional); the prototype's other routes behind
+   **Look (debug)** in Settings; the throwaway screen goes. *Check:* the look on a
+   real model once the library has one in the feed.
+3. **Models home**: the grid as the first tab, posters, grouping, "New", "Has
+   model", "No model yet" tiles for v2 sheets and shots, the Sheets tab removed,
+   sets (swipe between, camera carried over), pinning, prefetch rules, cache
+   accounting, open offline. *Check:* open a pinned model with no connection; a v2
+   feed still fills the grid.
+4. **Motions**: picker, play, loop, scrub, step, speed, sharing the clip
+   player's control bar through `PlaybackControlling`. *Check:* a walk cycle
+   scrubs and steps on the phone (the prototype's open question).
+5. **Compare for models**: two models or two revisions, one camera, one clock.
+   *Check:* two options of a set turned and stepped together.
+6. **Shots, as decision 1 says.** A: the Shots tab moves to second place and gets
+   its "Shot" companion link from models. B: the shot and clip code is removed.
+7. **Polish from what the real models show**: decal fade, line tuning, the system
+   viewer button, iPad layout if accepted, the loser of the debug routes deleted.
+
+## 11. What the library has to publish for the first real version
+
+For the library project; the owner session carries it. The owner has seen a
+test folder; the first real version needs **every character, head, hand and
+prop** and their motions.
+
+1. **Per item, a folder under `models/<name>/`** with the rest file
+   `<name>.usdz` and a poster `<name>.png` (rendered with the look, 480 px or
+   larger, the model's default angle). One model in the folder is a single
+   model. A **set** is a folder with **one subfolder per model**
+   (`models/<name>/<option>/<option>.usdz`, `<option>.png`), the subfolder
+   names being the options' titles.
+2. **Motions** as `<model>_<motion>.usdz` beside the rest file (what the test
+   folder does): the same skeleton and mesh as the rest file, one baked
+   animation, at 24 fps or whatever it is, with the duration and loop flag
+   readable by the feed generator (in `look.json` as a `motions` map
+   `{ "walk": { "duration": 1.0, "fps": 24, "loops": true } }`, or in a
+   `motions.json`; the library's choice, tell me which).
+3. **One `look.json` per folder**, the real shape above including
+   `colour_space`, `light_space` and `light_towards_view`; plus the **names the
+   app should match**: the shell's material name, the two ground parts' names
+   (the prototype guesses "outline" or "shell" in the material name, and
+   "ground" or "shadow" in a node or material name, and reports what it matched).
+4. **Grouping facts** in whatever the generator reads: `subject` (the character,
+   so a character's body, head, hand and props sit under one heading), `tags`
+   (`character`, `head`, `hand`, `prop`, `motion`), `created`. A set is simply a
+   folder with several models.
+5. **Sizes and a total.** The phone fetches only what is opened, but I need the
+   number: how many models, how many motions, total megabytes. At 1.4 MB a file,
+   1,000 files is 1.4 GB, which the cache's 2 GB default can hold but should not
+   have to; if it is large, ship rest files and common motions first.
+6. **Optional:** `before/` exports for Compare (decision 5); a companion contact
+   sheet or shot of the same character (becomes `pages`).
+7. **Shots:** under answer A nothing changes. Under B they go; later, a "scene"
+   export (set, camera, characters, timing as USDZ) would bring them back as
+   models.
 
 ## Owner decisions
 
-Each has my recommendation first. Each can be answered "agreed" or changed.
+Most of the first list are taken as recommended; they stay open to be changed.
+Only the second list needs an answer to proceed.
 
-1. **How the app draws a model.** Recommend: our own SceneKit view behind a
-   small protocol (so RealityKit can replace it), not the system viewer.
-   *Alternatives:* the system viewer (least code, but the whole look must be in
-   the file and it cannot scrub); RealityKit now (not deprecated, more to build
-   and I am less sure of its scrubbing).
-2. **File format.** Recommend: USDZ only, one complete file per motion.
-   *Alternatives:* glTF (SceneKit cannot read it; the library would convert);
-   one file with all motions (not reliable to play).
-3. **Outline.** Recommend: support both and decide after the prototype: the
-   file's shell drawn one-sided by the app, and the same shell at a constant
-   screen width (no `.metal` file), plus "none". A true screen pass would make
-   the Metal Toolchain a build requirement on the Mac: **your call, only if the
-   hull is not good enough.** *Alternative:* only the file's
-   shell (works with the library as it is; width shifts with zoom).
-4. **Shading.** Recommend: as the library suggests, the baked file by default,
-   with the app's toon shader for models that carry a sidecar, and a Look menu to
-   compare on the same file. *Alternative:* toon only (shade follows the view,
-   needs the sidecar for every model).
-5. **Faces and heads.** Recommend: nothing face-specific in the app; they are
-   ordinary skinned parts. Add a depth bias or fade only if the prototype shows
-   flicker. *Alternative:* the two name suffixes I first proposed.
-6. **Background.** Recommend: the sidecar's page colour (else the system's), the
-   library's two ground parts shown or hidden by a switch, orbit with limited
-   pitch. *Alternatives:* a disc drawn by the app; a floor plane with a real
-   shadow.
-7. **The feed.** Recommend: contract version 3 with kind `model`, optional
-   `sidecar`, `view` and `motions`, the app reading 2 and 3, a folder convention
-   (`models/<name>/`, motions as `<name>_<motion>.usdz`, `poster.png`, one
-   `look.json` for the folder). *Alternative:* keep version 2 with the new kind (old apps would
-   skip it, but the shape changes, so I would rather say so).
-8. **Size and cache.** Recommend: whole-file fetch with progress, under the
-   existing 2 GB cache, pinning as for clips, no automatic prefetch above 25 MB
-   or on a metered connection. *Alternative:* never prefetch models.
-9. **Where it lives in the app.** Recommend: a third tab, Models, with the same
-   grouping, search, "new" and pinning. *Alternative:* models inside the sheet
-   or shot an item belongs to (needs a link between them the feed does not have).
-10. **Prototype first.** Done (branch `proto-3d`): the owner judges the look on
-    the phone before the contract is built. After it, the decisions above are
-    confirmed or changed, and milestone 1 starts.
-11. **Blend shapes.** Recommend: keep SceneKit (it imported the placeholder's
-    blend shape, part 2) unless the prototype shows it drops a real model's
-    mouth-ribbon shapes *and* the owner wants them; then move to RealityKit. *Alternative:* RealityKit from the start.
+**Open:**
+
+1. **Finished shots.** Recommend A: 3D for everything except finished shots,
+   which stay video in a second tab. *Alternative B:* nothing but 3D, shots leave
+   the app until the library can export scenes (Part 1.1).
+2. **Sheets tab.** Recommend: it goes in both cases; sheets appear as "No model
+   yet" tiles in the Models grid until they become models.
+3. **Outline.** Recommend: the file's shell drawn one-sided by default; the
+   constant-width app hull stays behind the debug switch until you have seen both
+   on the phone. A true screen pass would make the Metal Toolchain a build
+   requirement on the Mac: **your call, only if the hull is not good enough.**
+4. **Library's folder convention** (Part 11): set = folder of subfolders; motions
+   beside the rest file; one `look.json` per folder. Tell me if the library
+   prefers another and I will read that.
+5. **Before and after for models** (Compare of two revisions): needs the library
+   to keep `before/` exports. Recommend: yes if it is cheap, never required.
+6. **Blend shapes.** Recommend: SceneKit unless the phone shows it drops a real
+   mouth ribbon *and* you want it; then RealityKit.
+
+**Taken as recommended** (change any of them): SceneKit behind a small protocol
+(RealityKit can replace it); USDZ only, one file per motion; baked file as the
+default with the app's toon look as an option; faces and heads as ordinary
+skinned parts; background the sidecar's page colour, ground parts optional,
+orbit with limited pitch; whole-file fetch under the 2 GB cache, pinning as for
+clips, no prefetch of models above 25 MB or on a metered connection.
