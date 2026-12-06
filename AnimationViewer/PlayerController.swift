@@ -36,6 +36,9 @@ final class PlayerController: PlaybackControlling {
     /// True once playback is from the copy saved on the phone.
     private(set) var isLocal = false
     private(set) var failed = false
+    /// What failed, in plain words, and the technical line behind it.
+    private(set) var failureMessage = "Couldn't open the file."
+    private(set) var failureDetail = ""
     private(set) var speed: Double = PlaybackSpeed.standard
     var loop = true
 
@@ -45,6 +48,8 @@ final class PlayerController: PlaybackControlling {
     @ObservationIgnored private var downloadTask: Task<Void, Never>?
     @ObservationIgnored private var resumeAfterScrub = false
     @ObservationIgnored private var started = false
+    @ObservationIgnored private var remoteURL: URL?
+    @ObservationIgnored private weak var appModel: AppModel?
 
     init(page: FeedPage) {
         self.page = page
@@ -56,6 +61,7 @@ final class PlayerController: PlaybackControlling {
     func start(model: AppModel) async {
         guard !started, let base = model.base else { return }
         started = true
+        appModel = model
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         timeObserver = player.addPeriodicTimeObserver(
@@ -63,6 +69,7 @@ final class PlayerController: PlaybackControlling {
         ) { [weak self] time in
             MainActor.assumeIsolated { self?.tick(time) }
         }
+        remoteURL = FeedPath.url(base: base, path: page.file.path)
         if model.hasFile(page), let saved = await model.fullFile(for: page) {
             load(saved, local: true, resumeAt: nil, playing: true)
         } else if model.onMeteredConnection, let low = page.preview,
@@ -77,7 +84,7 @@ final class PlayerController: PlaybackControlling {
                 self?.switchToSaved(saved)
             }
         } else {
-            failed = true
+            report("Couldn't find this shot in the feed.", "no URL for \(page.file.path)")
         }
     }
 
@@ -167,7 +174,8 @@ final class PlayerController: PlaybackControlling {
         }
         statusObservation = playerItem.observe(\.status, options: [.new]) { [weak self] observed, _ in
             let status = observed.status
-            Task { @MainActor in self?.statusChanged(status) }
+            let error = observed.error as NSError?
+            Task { @MainActor in self?.statusChanged(status, error: error, local: local) }
         }
         isLocal = local
         player.replaceCurrentItem(with: playerItem)
@@ -185,9 +193,38 @@ final class PlayerController: PlaybackControlling {
         load(url, local: true, resumeAt: player.currentTime(), playing: isPlaying)
     }
 
-    private func statusChanged(_ status: AVPlayerItem.Status) {
-        if status == .failed { failed = true }
+    private func statusChanged(_ status: AVPlayerItem.Status, error: NSError?, local: Bool) {
         if status == .readyToPlay { failed = false }
+        guard status == .failed else { return }
+        let detail = Self.describe(error)
+        if local, let remoteURL {
+            // The saved copy would not open: carry on from the feed.
+            appModel?.notePlaybackProblem("Saved copy failed, using the feed: \(detail)")
+            load(remoteURL, local: false, resumeAt: player.currentTime(), playing: isPlaying)
+            return
+        }
+        if error?.domain == NSURLErrorDomain {
+            report("Couldn't reach the feed.", detail)
+        } else {
+            report("Couldn't open the file.", detail)
+        }
+    }
+
+    private func report(_ message: String, _ detail: String) {
+        failureMessage = message
+        failureDetail = detail
+        failed = true
+        appModel?.notePlaybackProblem("\(page.file.path): \(message) \(detail)")
+    }
+
+    /// Error domain and code, with the underlying error's.
+    static func describe(_ error: NSError?) -> String {
+        guard let error else { return "unknown error" }
+        var text = "\(error.domain) \(error.code)"
+        if let under = error.userInfo[NSUnderlyingErrorKey] as? NSError {
+            text += " (\(under.domain) \(under.code))"
+        }
+        return text
     }
 
     private func reachedEnd() {

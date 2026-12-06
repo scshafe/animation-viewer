@@ -18,6 +18,9 @@ final class AppModel {
     /// Feed paths of the full files saved on this phone, and their total size.
     private(set) var savedKeys: Set<String> = []
     private(set) var savedBytes: Int64 = 0
+    /// The last playback failure, kept for the Settings screen.
+    private(set) var lastPlaybackProblem: String?
+    func notePlaybackProblem(_ text: String) { lastPlaybackProblem = text }
     private(set) var cacheLimit: Int64 = CacheLimit.standard
     /// What has been looked at (design 7.1); the badges and the "New" filter read it.
     private(set) var seen = SeenTracker()

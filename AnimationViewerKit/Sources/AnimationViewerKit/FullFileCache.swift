@@ -12,12 +12,42 @@ public struct FullFileCache: Sendable {
         self.now = now
     }
 
-    private func name(for key: String) -> String {
+    /// The encoded key, without any file ending.
+    private func baseName(for key: String) -> String {
         key.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "_"
     }
 
+    /// The ending of the feed path (`mp4`, `usdz`), taken from the key
+    /// before its `@version`. AVFoundation and the system viewers choose how
+    /// to open a local file from its name, so the saved copy keeps it.
+    static func fileExtension(forKey key: String) -> String {
+        let path = key.lastIndex(of: "@").map { String(key[..<$0]) } ?? key
+        let ending = (path as NSString).pathExtension
+        let clean = ending.filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        return clean.count == ending.count ? ending.lowercased() : ""
+    }
+
+    private func name(for key: String) -> String {
+        let ending = Self.fileExtension(forKey: key)
+        return ending.isEmpty ? baseName(for: key) : baseName(for: key) + "." + ending
+    }
+
+    /// Copies saved before names kept their ending had the bare encoded key.
+    private func migrate(_ key: String) {
+        let fileManager = FileManager.default
+        let old = directory.appendingPathComponent(baseName(for: key))
+        let new = directory.appendingPathComponent(name(for: key))
+        guard old != new, fileManager.fileExists(atPath: old.path) else { return }
+        if fileManager.fileExists(atPath: new.path) {
+            try? fileManager.removeItem(at: old)
+        } else {
+            try? fileManager.moveItem(at: old, to: new)
+        }
+    }
+
     private func location(for key: String) -> URL {
-        directory.appendingPathComponent(name(for: key))
+        migrate(key)
+        return directory.appendingPathComponent(name(for: key))
     }
 
     /// The cached file for a feed path, marked as just used; nil if absent.
@@ -82,7 +112,12 @@ public struct FullFileCache: Sendable {
 
     /// The feed paths that are on the phone.
     public func keys() -> Set<String> {
-        Set(entries().compactMap { $0.url.lastPathComponent.removingPercentEncoding })
+        // The encoding has no dot, so the ending (if any) starts at the first one.
+        Set(entries().compactMap { entry in
+            let name = entry.url.lastPathComponent
+            let base = name.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)[0]
+            return String(base).removingPercentEncoding
+        })
     }
 
     /// Removes the least recently used files until the total is within

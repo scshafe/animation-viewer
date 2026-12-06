@@ -62,6 +62,7 @@ private struct ShotPage: View {
 
     @State private var controller: PlayerController?
     @State private var thumbnail: UIImage?
+    @State private var showDetail = false
     @State private var controlsShown = true
     @State private var hideTask: Task<Void, Never>?
 
@@ -76,8 +77,12 @@ private struct ShotPage: View {
                 }
                 PlayerSurface(player: controller.player) { tapped(controller) }
                 if controller.failed {
-                    message("Couldn't play this shot",
-                            "Check that this phone is on the tailnet, or open it once while it is.")
+                    message(controller.failureMessage,
+                            "Hold to see the technical line. Also in Settings.")
+                        .onLongPressGesture { showDetail = true }
+                        .alert("Technical line", isPresented: $showDetail) {
+                            Button("OK", role: .cancel) {}
+                        } message: { Text(controller.failureDetail) }
                 }
                 if controlsShown || !landscape {
                     ShotControls(controller: controller, onInteraction: { reveal(controller) })
