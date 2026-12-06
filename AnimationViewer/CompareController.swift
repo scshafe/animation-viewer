@@ -16,6 +16,7 @@ final class CompareController: PlaybackControlling {
     private(set) var duration: Double
     private(set) var speed: Double = PlaybackSpeed.standard
     private(set) var failed = false
+    private(set) var failureDetail = ""
     var loop = true
     let fps: Double
     /// Both are saved files by the time this exists, so stepping always works.
@@ -48,7 +49,8 @@ final class CompareController: PlaybackControlling {
         for item in [olderItem, newerItem] {
             observations.append(item.observe(\.status, options: [.new]) { [weak self] observed, _ in
                 let status = observed.status
-                Task { @MainActor in self?.statusChanged(status) }
+                let detail = PlayerController.describe(observed.error as NSError?)
+                Task { @MainActor in self?.statusChanged(status, detail: detail) }
             })
         }
         timeObserver = newerPlayer.addPeriodicTimeObserver(
@@ -159,13 +161,14 @@ final class CompareController: PlaybackControlling {
         }
     }
 
-    private func statusChanged(_ status: AVPlayerItem.Status) {
+    private func statusChanged(_ status: AVPlayerItem.Status, detail: String) {
         switch status {
         case .readyToPlay:
             ready += 1
             if ready == 2, playWhenReady { play() }
         case .failed:
             failed = true
+            failureDetail = detail
         default:
             break
         }

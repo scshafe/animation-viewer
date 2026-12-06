@@ -176,7 +176,8 @@ struct CompareShotView: View {
                 .padding(.bottom, 150)
                 .ignoresSafeArea(edges: .horizontal)
                 if controller.failed {
-                    Text("Couldn't play one of the renders.").foregroundStyle(.white)
+                    Text("Couldn't open one of the renders.\n\(controller.failureDetail)")
+                        .foregroundStyle(.white).multilineTextAlignment(.center)
                 }
                 ShotControls(controller: controller, onInteraction: {})
                     .frame(maxHeight: .infinity, alignment: .bottom)
