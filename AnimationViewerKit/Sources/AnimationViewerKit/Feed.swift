@@ -9,10 +9,12 @@ public enum FeedError: Error, Equatable, Sendable {
     case malformed
 }
 
-/// The two kinds of item the feed lists. Unknown kinds are skipped.
+/// The kinds of item the feed lists. Unknown kinds are skipped. `model` is
+/// version 3 (docs/design-3d.md part 7); a version 2 feed has none.
 public enum ItemKind: String, Codable, Hashable, Sendable {
     case sheet
     case shot
+    case model
 }
 
 /// A file the feed serves, by path relative to the feed root.
@@ -40,6 +42,130 @@ public struct FeedFile: Codable, Equatable, Hashable, Sendable {
     public var cacheKey: String {
         version.map { "\(path)@\($0)" } ?? path
     }
+}
+
+/// A file that is not a picture: a USDZ model or a JSON sidecar. It has no
+/// width or height.
+public struct FeedModelFile: Codable, Equatable, Hashable, Sendable {
+    public var path: String
+    public var type: String
+    public var bytes: Int64
+    public var version: String?
+
+    public init(path: String, type: String, bytes: Int64, version: String? = nil) {
+        self.path = path
+        self.type = type
+        self.bytes = bytes
+        self.version = version
+    }
+
+    /// Path and version, as for `FeedFile`. The saved copy keeps the path's
+    /// ending (`.usdz`), which is how the system picks how to open it.
+    public var cacheKey: String {
+        version.map { "\(path)@\($0)" } ?? path
+    }
+}
+
+/// One baked animation of a model: a complete USDZ with the same skeleton.
+public struct FeedMotion: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var title: String
+    /// Seconds. nil if the library did not say: the player reads it from the file.
+    public var duration: Double?
+    public var fps: Double?
+    public var loops: Bool?
+    public var file: FeedModelFile
+
+    public init(id: String, title: String, duration: Double? = nil, fps: Double? = nil,
+                loops: Bool? = nil, file: FeedModelFile) {
+        self.id = id
+        self.title = title
+        self.duration = duration
+        self.fps = fps
+        self.loops = loops
+        self.file = file
+    }
+}
+
+/// An earlier export of a model, for comparing.
+public struct FeedModelRevision: Codable, Equatable, Hashable, Sendable {
+    public var revision: Int
+    public var created: Date
+    public var file: FeedModelFile
+
+    public init(revision: Int, created: Date, file: FeedModelFile) {
+        self.revision = revision
+        self.created = created
+        self.file = file
+    }
+}
+
+/// The camera a model opens on, in degrees.
+public struct ModelView: Codable, Equatable, Hashable, Sendable {
+    public var yaw: Double
+    public var pitch: Double
+
+    public init(yaw: Double = 0, pitch: Double = 0) {
+        self.yaw = yaw
+        self.pitch = pitch
+    }
+
+    private enum CodingKeys: String, CodingKey { case yaw, pitch }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        yaw = try c.decodeIfPresent(Double.self, forKey: .yaw) ?? 0
+        pitch = try c.decodeIfPresent(Double.self, forKey: .pitch) ?? 0
+    }
+}
+
+/// One 3D model: a rest-pose USDZ, its motions, and an optional poster and sidecar.
+public struct FeedModel: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var title: String
+    public var revision: Int
+    public var file: FeedModelFile
+    /// The poster. nil: the app shows a flat tile.
+    public var thumb: FeedThumb?
+    /// This model's own sidecar, overriding the item's.
+    public var look: FeedModelFile?
+    public var view: ModelView?
+    public var motions: [FeedMotion]
+    public var previous: [FeedModelRevision]
+
+    public init(id: String, title: String, revision: Int = 1, file: FeedModelFile, thumb: FeedThumb? = nil,
+                look: FeedModelFile? = nil, view: ModelView? = nil, motions: [FeedMotion] = [],
+                previous: [FeedModelRevision] = []) {
+        self.id = id
+        self.title = title
+        self.revision = revision
+        self.file = file
+        self.thumb = thumb
+        self.look = look
+        self.view = view
+        self.motions = motions
+        self.previous = previous
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, revision, file, thumb, look, view, motions, previous
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        revision = try c.decode(Int.self, forKey: .revision)
+        file = try c.decode(FeedModelFile.self, forKey: .file)
+        thumb = try c.decodeIfPresent(FeedThumb.self, forKey: .thumb)
+        look = try c.decodeIfPresent(FeedModelFile.self, forKey: .look)
+        view = try c.decodeIfPresent(ModelView.self, forKey: .view)
+        motions = try c.decodeIfPresent([FeedMotion].self, forKey: .motions) ?? []
+        previous = try c.decodeIfPresent([FeedModelRevision].self, forKey: .previous) ?? []
+    }
+
+    /// The model and every motion: what "pin all motions" keeps.
+    public var allFiles: [FeedModelFile] { [file] + motions.map(\.file) }
 }
 
 /// A small JPEG preview.
@@ -150,7 +276,8 @@ public struct FeedPage: Codable, Equatable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// One sheet or one shot, as the grid shows it: a cover, and the pages inside.
+/// One sheet, shot or model item, as the grid shows it: a cover, and what is
+/// inside. A model item with several models is a set.
 public struct FeedItem: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String
     public var kind: ItemKind
@@ -160,15 +287,22 @@ public struct FeedItem: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var created: Date
     /// Rises whenever anything in the item changes; "new" hangs on it.
     public var revision: Int
-    public var thumb: FeedThumb
-    /// A sheet's pictures; a shot's clips (the first is the shot, the rest variants).
+    /// The cover. Only a model item can lack one (no poster yet).
+    public var thumb: FeedThumb?
+    /// A sheet's pictures; a shot's clips (the first is the shot, the rest
+    /// variants); a model item's optional companion pictures or clip.
     public var pages: [FeedPage]
     /// A shot's still frames.
     public var stills: [FeedPage]
+    /// A model item's models (several: a set). Empty: "no model yet".
+    public var models: [FeedModel]
+    /// A model item's sidecar for the whole folder.
+    public var look: FeedModelFile?
 
     public init(
         id: String, kind: ItemKind, title: String, subject: String? = nil, tags: [String] = [],
-        created: Date, revision: Int, thumb: FeedThumb, pages: [FeedPage], stills: [FeedPage] = []
+        created: Date, revision: Int, thumb: FeedThumb?, pages: [FeedPage], stills: [FeedPage] = [],
+        models: [FeedModel] = [], look: FeedModelFile? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -180,10 +314,12 @@ public struct FeedItem: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.thumb = thumb
         self.pages = pages
         self.stills = stills
+        self.models = models
+        self.look = look
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, title, subject, tags, created, revision, thumb, pages, stills
+        case id, kind, title, subject, tags, created, revision, thumb, pages, stills, models, look
     }
 
     public init(from decoder: Decoder) throws {
@@ -195,22 +331,42 @@ public struct FeedItem: Codable, Equatable, Hashable, Identifiable, Sendable {
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
         created = try c.decode(Date.self, forKey: .created)
         revision = try c.decode(Int.self, forKey: .revision)
-        thumb = try c.decode(FeedThumb.self, forKey: .thumb)
-        pages = try c.decode([FeedPage].self, forKey: .pages)
+        if kind == .model {
+            thumb = try c.decodeIfPresent(FeedThumb.self, forKey: .thumb)
+            pages = try c.decodeIfPresent([FeedPage].self, forKey: .pages) ?? []
+        } else {
+            thumb = try c.decode(FeedThumb.self, forKey: .thumb)
+            pages = try c.decode([FeedPage].self, forKey: .pages)
+        }
         stills = try c.decodeIfPresent([FeedPage].self, forKey: .stills) ?? []
+        models = try c.decodeIfPresent([FeedModel].self, forKey: .models) ?? []
+        look = try c.decodeIfPresent(FeedModelFile.self, forKey: .look)
     }
+
+    /// True for a model item the library has published no model for yet:
+    /// the app shows its poster and says so.
+    public var isNoModelYet: Bool { kind == .model && models.isEmpty }
+
+    /// More than one model: swiped between in the viewer.
+    public var isSet: Bool { models.count > 1 }
+
+    /// The sidecar that applies to one of this item's models: its own, else the item's.
+    public func look(for model: FeedModel) -> FeedModelFile? { model.look ?? look }
 
     /// Every page and still: what a "keep on this phone" covers.
     public var allPages: [FeedPage] { pages + stills }
 
     /// Whether the grid should go straight to the viewer: one page, nothing else.
-    public var isSinglePage: Bool { pages.count == 1 && stills.isEmpty }
+    public var isSinglePage: Bool { kind != .model && pages.count == 1 && stills.isEmpty }
 }
 
 /// The feed's `index.json`.
 public struct FeedIndex: Equatable, Sendable {
-    /// The one version of the contract this app reads.
-    public static let supportedVersion = 2
+    /// The versions of the contract this app reads: 2 (sheets and shots) and
+    /// 3 (the same plus models).
+    public static let supportedVersions = [2, 3]
+    /// The newest one.
+    public static let supportedVersion = 3
 
     public var version: Int
     public var generated: Date
@@ -233,7 +389,9 @@ public struct FeedIndex: Equatable, Sendable {
             private enum Keys: String, CodingKey { case kind }
             init(from decoder: Decoder) throws {
                 let kind = try decoder.container(keyedBy: Keys.self).decode(String.self, forKey: .kind)
-                if ItemKind(rawValue: kind) != nil {
+                let version = decoder.userInfo[FeedIndex.versionKey] as? Int ?? 3
+                // models are version 3; in a version 2 feed the kind is unknown
+                if let known = ItemKind(rawValue: kind), known != .model || version >= 3 {
                     item = try FeedItem(from: decoder)
                 }
             }
@@ -254,9 +412,10 @@ public struct FeedIndex: Equatable, Sendable {
         }
         do {
             let header = try decoder.decode(Header.self, from: data)
-            guard header.version == supportedVersion else {
+            guard supportedVersions.contains(header.version) else {
                 throw FeedError.unsupportedVersion(header.version)
             }
+            decoder.userInfo[versionKey] = header.version
             let body = try decoder.decode(Body.self, from: data)
             return FeedIndex(version: header.version, generated: body.generated,
                              items: body.items.compactMap(\.item))
@@ -266,6 +425,8 @@ public struct FeedIndex: Equatable, Sendable {
             throw FeedError.malformed
         }
     }
+
+    static let versionKey = CodingUserInfoKey(rawValue: "feedVersion")!
 
     static func parseDate(_ text: String) -> Date? {
         let plain = ISO8601DateFormatter()

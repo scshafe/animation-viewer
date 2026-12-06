@@ -37,7 +37,7 @@ public enum FeedState: Equatable, Sendable {
         case .problem(.malformed):
             return "The feed's index isn't readable." + saved
         case .problem(.unsupportedVersion(let version)):
-            return "The feed is version \(version); this app reads version \(FeedIndex.supportedVersion). Update the app."
+            return "The feed is version \(version); this app reads versions 2 and 3. Update the app."
                 + saved
         }
     }

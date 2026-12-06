@@ -84,7 +84,7 @@ final class FeedTests: XCTestCase {
     }
 
     func testOtherVersionsAreRefused() {
-        for version in [1, 3] {
+        for version in [1, 4] {
             let data = Data(#"{"version": \#(version), "generated": "2026-12-04T10:00:00Z", "items": "new shape"}"#.utf8)
             XCTAssertThrowsError(try FeedIndex.decode(data)) {
                 XCTAssertEqual($0 as? FeedError, .unsupportedVersion(version))
@@ -140,5 +140,96 @@ final class FeedTests: XCTestCase {
         XCTAssertEqual(pair.after.revision, 2)
         XCTAssertEqual(pair.after.file, page.file)
         XCTAssertNil(index.items[0].pages[0].defaultComparison, "a first render has nothing to compare with")
+    }
+
+    // MARK: Version 3 (models)
+
+    private let modelFeed = #"""
+    {"version": 3, "generated": "2026-12-05T10:00:00Z", "items": [
+      {"id": "m1", "kind": "model", "title": "Example figure", "created": "2026-12-05T10:00:00Z",
+       "revision": 2, "subject": "Example character", "tags": ["character"],
+       "thumb": {"path": "thumbs/m1.jpg", "width": 480, "height": 480},
+       "look": {"path": "models/e/look.json", "type": "application/json", "bytes": 1800, "version": "5d0e"},
+       "models": [
+         {"id": "a", "title": "Option A", "revision": 1,
+          "file": {"path": "models/e/a.usdz", "type": "model/vnd.usdz+zip", "bytes": 1400000, "version": "9f2c"},
+          "view": {"yaw": 30, "pitch": 10},
+          "motions": [
+            {"id": "walk", "title": "Walk", "duration": 1.0, "fps": 24, "loops": true,
+             "file": {"path": "models/e/a_walk.usdz", "type": "model/vnd.usdz+zip", "bytes": 1450000, "version": "1a7b"}},
+            {"id": "idle", "title": "Idle",
+             "file": {"path": "models/e/a_idle.usdz", "type": "model/vnd.usdz+zip", "bytes": 1450000}}
+          ],
+          "previous": [{"revision": 1, "created": "2026-12-04T10:00:00Z",
+                        "file": {"path": "models/e/before/a.usdz", "type": "model/vnd.usdz+zip", "bytes": 1}}]},
+         {"id": "b", "title": "Option B", "revision": 1,
+          "thumb": {"path": "thumbs/b.jpg", "width": 480, "height": 480},
+          "look": {"path": "models/e/b/look.json", "type": "application/json", "bytes": 10},
+          "file": {"path": "models/e/b.usdz", "type": "model/vnd.usdz+zip", "bytes": 1400000}}
+       ]},
+      {"id": "m2", "kind": "model", "title": "Waiting", "created": "2026-12-05T09:00:00Z",
+       "revision": 1, "models": []},
+      {"id": "s1", "kind": "sheet", "title": "A sheet", "created": "2026-12-03T18:20:00Z", "revision": 1,
+       "thumb": {"path": "thumbs/s1.jpg", "width": 480, "height": 480},
+       "pages": [{"id": "p", "title": "pose", "created": "2026-12-03T18:20:00Z", "revision": 1,
+                  "file": {"path": "c/p.png", "type": "image/png", "bytes": 1, "width": 1, "height": 1},
+                  "thumb": {"path": "thumbs/p.jpg", "width": 1, "height": 1}}]}
+    ]}
+    """#
+
+    func testReadsModelsSetsAndMotions() throws {
+        let index = try FeedIndex.decode(Data(modelFeed.utf8))
+        XCTAssertEqual(index.version, 3)
+        XCTAssertEqual(index.items.map(\.kind), [.model, .model, .sheet])
+        let item = index.items[0]
+        XCTAssertTrue(item.isSet)
+        XCTAssertFalse(item.isNoModelYet)
+        XCTAssertEqual(item.subject, "Example character")
+        XCTAssertEqual(item.models.count, 2)
+        let first = item.models[0]
+        XCTAssertEqual(first.view, ModelView(yaw: 30, pitch: 10))
+        XCTAssertNil(first.thumb)
+        XCTAssertEqual(first.motions.map(\.id), ["walk", "idle"])
+        XCTAssertEqual(first.motions[0].duration, 1.0)
+        XCTAssertNil(first.motions[1].duration, "a missing duration is allowed: the player reads it from the file")
+        XCTAssertEqual(first.motions[0].loops, true)
+        XCTAssertEqual(first.previous.count, 1)
+        XCTAssertEqual(first.file.cacheKey, "models/e/a.usdz@9f2c")
+        XCTAssertEqual(first.motions[1].file.cacheKey, "models/e/a_idle.usdz", "no version: the path alone")
+        XCTAssertEqual(first.allFiles.count, 3)
+    }
+
+    func testTheSidecarIsTheModelsOwnElseTheItems() throws {
+        let item = try FeedIndex.decode(Data(modelFeed.utf8)).items[0]
+        XCTAssertEqual(item.look(for: item.models[0])?.path, "models/e/look.json")
+        XCTAssertEqual(item.look(for: item.models[1])?.path, "models/e/b/look.json")
+    }
+
+    func testAModelItemWithoutModelsOrPosterIsNoModelYet() throws {
+        let item = try FeedIndex.decode(Data(modelFeed.utf8)).items[1]
+        XCTAssertTrue(item.isNoModelYet)
+        XCTAssertNil(item.thumb)
+        XCTAssertTrue(item.pages.isEmpty)
+        XCTAssertFalse(item.isSinglePage)
+    }
+
+    func testAVersionTwoFeedSkipsModelItems() throws {
+        let v2 = modelFeed.replacingOccurrences(of: #""version": 3"#, with: #""version": 2"#)
+        let index = try FeedIndex.decode(Data(v2.utf8))
+        XCTAssertEqual(index.items.map(\.kind), [.sheet])
+    }
+
+    func testSheetsAndShotsStillNeedACover() {
+        let data = Data(#"{"version": 3, "generated": "2026-12-05T10:00:00Z", "items": [{"id": "s", "kind": "sheet", "title": "x", "created": "2026-12-03T18:20:00Z", "revision": 1, "pages": []}]}"#.utf8)
+        XCTAssertThrowsError(try FeedIndex.decode(data)) { XCTAssertEqual($0 as? FeedError, .malformed) }
+    }
+
+    func testModelFilesKeepTheirEndingInTheSavedName() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let cache = FullFileCache(directory: dir)
+        let file = try FeedIndex.decode(Data(modelFeed.utf8)).items[0].models[0].file
+        let url = try cache.store(Data([1]), forKey: file.cacheKey)
+        XCTAssertEqual(url.pathExtension, "usdz")
     }
 }
