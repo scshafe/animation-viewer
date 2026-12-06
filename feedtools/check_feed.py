@@ -40,6 +40,12 @@ class DirFeed:
         p = self.root / rel
         return (p.stat().st_size, True) if p.is_file() else (None, False)
 
+    def read(self, rel):
+        try:
+            return (self.root / rel).read_bytes()
+        except OSError:
+            return None
+
     def faststart(self, rel):
         try:
             return feedlib.file_faststart(self.root / rel)
@@ -73,6 +79,10 @@ class UrlFeed:
             raise OSError("index.json not served with 200")
         return body
 
+    def read(self, rel):
+        status, _, body = self.req(rel)
+        return body if status == 200 else None
+
     def exists_size(self, rel):
         status, headers, _ = self.req(rel, "HEAD")
         length = headers.get("Content-Length")
@@ -89,6 +99,16 @@ class UrlFeed:
         check("index.json has ETag or Last-Modified",
               "ETag" in headers or "Last-Modified" in headers)
         items = [i for i in doc.get("items", []) if i.get("kind") in feedlib.KINDS]
+        sample_model = next((m for i in doc.get("items", []) if i.get("kind") == feedlib.MODEL_KIND
+                             for m in i.get("models") or []), None)
+        if sample_model:
+            status, headers, _ = self.req(sample_model["file"]["path"], "HEAD")
+            check("model files have ETag or Last-Modified", status == 200 and
+                  ("ETag" in headers or "Last-Modified" in headers))
+            check("model files are served with a USDZ or binary type",
+                  headers.get("Content-Type", "").split(";")[0].strip() in (
+                      "model/vnd.usdz+zip", "application/octet-stream", "application/zip"),
+                  headers.get("Content-Type", "").split(";")[0] if status == 200 else "")
         for kind in ("sheet", "shot"):
             sample = next((i for i in items if i["kind"] == kind), None)
             if sample is None:
@@ -122,10 +142,18 @@ def main(argv=None):
     if problems:
         return 1
     items = [i for i in doc["items"] if i["kind"] in feedlib.KINDS]
+    models = [i for i in doc["items"] if i["kind"] == feedlib.MODEL_KIND and doc["version"] == 3]
     sheets = sum(1 for i in items if i["kind"] == "sheet")
     pages = sum(len(i["pages"]) + len(i.get("stills") or []) for i in items)
     previous = sum(len(p.get("previous") or []) for i in items for p in i["pages"] + (i.get("stills") or []))
     print(f"info {sheets} sheets, {len(items) - sheets} shots, {pages} pages, {previous} previous renders")
+    if doc["version"] == 3:
+        files = [m for i in models for m in i["models"]]
+        motions = sum(len(m.get("motions") or []) for m in files)
+        sets = sum(1 for i in models if len(i["models"]) > 1)
+        empty = sum(1 for i in models if not i["models"])
+        print(f"info {len(models)} model items ({sets} sets, {empty} without a model yet), "
+              f"{len(files)} models, {motions} motions")
 
     refs = list(feedlib.all_refs(doc))
     missing = mismatched = 0
@@ -137,6 +165,37 @@ def main(argv=None):
             mismatched += 1
     check("every listed file and thumbnail exists", missing == 0, f"{missing} missing of {len(refs)}" if missing else "")
     check("listed sizes match the files", mismatched == 0, f"{mismatched} differ" if mismatched else "")
+
+    bad_usdz = 0
+    model_refs = [r for w, r, _ in refs if w == "model"]
+    unreadable = 0
+    total = 0
+    for ref in model_refs:
+        data = feed.read(ref["path"])
+        if data is None:
+            unreadable += 1
+            continue
+        total += len(data)
+        if feedlib.usdz_problem(data):
+            bad_usdz += 1
+    if model_refs:
+        check("every model file is a valid USDZ (stored zip, 64-byte aligned, USD layer first)",
+              bad_usdz == 0 and unreadable == 0,
+              f"{bad_usdz} invalid, {unreadable} unreadable of {len(model_refs)}"
+              if (bad_usdz or unreadable) else "")
+        print(f"info model files total {total / 1e6:.1f} MB, largest "
+              f"{max(r.get('bytes', 0) for r in model_refs) / 1e6:.1f} MB")
+        missing_look = sum(1 for i in models for m in i["models"]
+                           if not (m.get("look") or i.get("look")))
+        no_poster = sum(1 for i in models for m in i["models"] if not m.get("thumb"))
+        no_motion_time = sum(1 for i in models for m in i["models"] for mo in m.get("motions") or []
+                             if not mo.get("duration"))
+        if missing_look:
+            print(f"warn {missing_look} models have no sidecar (shown as the file is)")
+        if no_poster:
+            print(f"warn {no_poster} models have no poster (a flat tile is shown)")
+        if no_motion_time:
+            print(f"warn {no_motion_time} motions have no duration (the player reads it from the file)")
 
     slow = 0
     shots = [r for w, r, video in refs if w == "file" and video]

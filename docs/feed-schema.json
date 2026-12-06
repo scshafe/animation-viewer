@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "animation-viewer feed index (version 2)",
+  "title": "animation-viewer feed index (versions 2 and 3)",
   "description": "docs/design.md section 2 and docs/feed-setup.md. feedtools/check_feed.py is the executable check (it also tests the files, sizes, ranges and fast start); this schema is the same shape for other tools. Unknown fields are allowed; unknown kinds are skipped by the app.",
   "type": "object",
   "required": ["version", "generated", "items"],
   "properties": {
-    "version": { "const": 2 },
+    "version": { "enum": [2, 3], "description": "2: sheets and shots. 3: the same plus items of kind model (docs/design-3d.md part 7). A feed with no models may stay at 2. The app reads both." },
     "generated": { "$ref": "#/$defs/time" },
     "items": { "type": "array", "items": { "$ref": "#/$defs/item" } }
   },
@@ -43,6 +43,56 @@
       "properties": {
         "duration": { "type": "number", "exclusiveMinimum": 0 },
         "fps": { "type": ["number", "null"], "exclusiveMinimum": 0 }
+      }
+    },
+    "plainFile": {
+      "type": "object",
+      "required": ["path", "type", "bytes"],
+      "description": "A model (USDZ) or JSON file: a file without picture dimensions.",
+      "properties": {
+        "path": { "$ref": "#/$defs/path" },
+        "type": { "type": "string" },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "version": { "type": "string" }
+      }
+    },
+    "motion": {
+      "type": "object",
+      "required": ["id", "title", "file"],
+      "description": "A complete USDZ (mesh, materials, one animation). duration, fps and loops are optional; the player reads them from the file if missing.",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "duration": { "type": "number", "exclusiveMinimum": 0 },
+        "fps": { "type": "number", "exclusiveMinimum": 0 },
+        "loops": { "type": "boolean" },
+        "file": { "$ref": "#/$defs/plainFile" }
+      }
+    },
+    "model": {
+      "type": "object",
+      "required": ["id", "title", "revision", "file"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "revision": { "type": "integer", "minimum": 1 },
+        "file": { "$ref": "#/$defs/plainFile", "description": "The rest-pose USDZ." },
+        "thumb": { "$ref": "#/$defs/thumb", "description": "The poster. Optional: a flat tile is shown without one." },
+        "look": { "$ref": "#/$defs/plainFile", "description": "The model's own sidecar JSON; overrides the item's." },
+        "view": { "type": "object", "properties": { "yaw": { "type": "number" }, "pitch": { "type": "number" } } },
+        "motions": { "type": ["array", "null"], "items": { "$ref": "#/$defs/motion" } },
+        "previous": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "required": ["revision", "created", "file"],
+            "properties": {
+              "revision": { "type": "integer", "minimum": 1 },
+              "created": { "$ref": "#/$defs/time" },
+              "file": { "$ref": "#/$defs/plainFile" }
+            }
+          }
+        }
       }
     },
     "previous": {
@@ -97,6 +147,25 @@
         },
         "if": { "properties": { "kind": { "const": "shot" } } },
         "then": { "properties": { "pages": { "items": { "required": ["clip"] } } } }
+      },
+      "else": {
+        "if": { "properties": { "kind": { "const": "model" } } },
+        "then": {
+          "required": ["id", "kind", "title", "created", "revision", "models"],
+          "description": "Version 3. A set is an item with several models; no models means 'no model yet'.",
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "title": { "type": "string", "minLength": 1 },
+            "subject": { "type": ["string", "null"] },
+            "tags": { "type": ["array", "null"], "items": { "type": "string" } },
+            "created": { "$ref": "#/$defs/time" },
+            "revision": { "type": "integer", "minimum": 1 },
+            "thumb": { "$ref": "#/$defs/thumb" },
+            "look": { "$ref": "#/$defs/plainFile", "description": "The folder's look.json." },
+            "models": { "type": "array", "items": { "$ref": "#/$defs/model" } },
+            "pages": { "type": ["array", "null"], "items": { "$ref": "#/$defs/page" }, "description": "Optional companions: stills or a clip of the same thing." }
+          }
+        }
       }
     }
   }
