@@ -5,7 +5,10 @@ Run this where the library is (the owner's side), never from this repository's
 CI. It reads <root>/models, <root>/catalogue and <root>/shots, writes <root>/thumbs/ and
 <root>/index.json, and prints counts only (no names, no paths).
 
-    python3 feedtools/build_index.py <root>
+    python3 feedtools/build_index.py <root> [--no-sheets]
+
+--no-sheets skips catalogue/ entirely (the app shows models and shots only), so the
+index and thumbs/ carry nothing of the sheets and the phone stops downloading them.
 
 Needs ffmpeg and ffprobe on PATH. Conventions: see feedlib (docs/feed-setup.md). Also writes
 <root>/index-state.json, which must be kept between runs: it is how a
@@ -23,8 +26,10 @@ import feedlib  # noqa: E402
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("root", type=Path)
+    ap.add_argument("--no-sheets", action="store_true",
+                    help="leave catalogue/ out: no sheet items, no sheet thumbnails")
     args = ap.parse_args(argv)
-    index = feedlib.build_index(args.root)
+    index = feedlib.build_index(args.root, sheets=not args.no_sheets)
     problems = feedlib.validate_index(index)
     slow = sum(
         1 for kind, ref, video in feedlib.all_refs(index)

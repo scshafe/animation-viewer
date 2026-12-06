@@ -72,7 +72,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Saved on this phone")
                 } footer: {
-                    Text("Sheets and shots you open are kept so they open off the tailnet. The least recently opened go first when the limit is reached; pinned ones never do. Fetching ahead only happens on Wi-Fi, not on cellular, a hotspot or Low Data Mode.")
+                    Text("Models and shots you open are kept so they open off the tailnet. The least recently opened go first when the limit is reached; pinned ones never do. Fetching ahead only happens on Wi-Fi, not on cellular, a hotspot or Low Data Mode.")
                 }
             }
             .navigationTitle("Settings")

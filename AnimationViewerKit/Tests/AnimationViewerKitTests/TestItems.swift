@@ -12,7 +12,7 @@ enum TestItems {
             thumb: FeedThumb(path: "t/\(id)", width: 1, height: 1), clip: clip)
     }
 
-    static func item(_ id: String, _ kind: ItemKind = .sheet, subject: String? = nil, tags: [String] = [],
+    static func item(_ id: String, _ kind: ItemKind = .shot, subject: String? = nil, tags: [String] = [],
                      title: String? = nil, day: Int = 1, hour: Int = 0, revision: Int = 1,
                      pages: [FeedPage]? = nil) -> FeedItem {
         FeedItem(

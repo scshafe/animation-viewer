@@ -1,6 +1,6 @@
 import Foundation
 
-/// Full sheets and clips kept on the phone, newest use last, under a size
+/// Full clips and model files kept on the phone, newest use last, under a size
 /// limit (design 5.4). A file's modification date is when it was last used.
 /// Writes are atomic: a half-written file is never read back.
 public struct FullFileCache: Sendable {

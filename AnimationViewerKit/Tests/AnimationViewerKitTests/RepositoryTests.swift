@@ -36,7 +36,7 @@ final class RepositoryTests: XCTestCase {
     private let base = URL(string: "https://feed.example/")!
     private let good = Data("""
     {"version": 2, "generated": "2026-12-04T10:00:00Z", "items": [
-      {"id": "a", "kind": "sheet", "title": "A", "created": "2026-12-03T18:20:00Z", "revision": 1,
+      {"id": "a", "kind": "shot", "title": "A", "created": "2026-12-03T18:20:00Z", "revision": 1,
        "thumb": {"path": "thumbs/a.jpg", "width": 4, "height": 3},
        "pages": [{"id": "p", "title": "P", "created": "2026-12-03T18:20:00Z", "revision": 1,
                   "file": {"path": "catalogue/a/p.png", "type": "image/png", "bytes": 10, "width": 4, "height": 3},
@@ -187,13 +187,13 @@ final class AssetsAndLibraryTests: XCTestCase {
 
     func testSectionsAreBySubjectNewestFirstWithUngroupedLast() {
         let items = [
-            item("a1", .sheet, subject: "Alpha", day: 1),
-            item("a2", .sheet, subject: "Alpha", day: 5),
-            item("b1", .sheet, subject: "Beta", day: 9),
-            item("u1", .sheet, subject: nil, day: 20),
+            item("a1", .shot, subject: "Alpha", day: 1),
+            item("a2", .shot, subject: "Alpha", day: 5),
+            item("b1", .shot, subject: "Beta", day: 9),
+            item("u1", .shot, subject: nil, day: 20),
             item("s1", .shot, subject: "Alpha", day: 30),
         ]
-        let sections = Library.sections(items, kind: .sheet)
+        let sections = Library.sections(items, kind: .shot)
         XCTAssertEqual(sections.map(\.title), ["Beta", "Alpha", "Ungrouped"])
         XCTAssertEqual(sections[1].items.map(\.id), ["a2", "a1"])
         XCTAssertEqual(Library.sections(items, kind: .shot).map(\.title), ["Alpha"])

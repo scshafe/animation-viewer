@@ -15,7 +15,7 @@ final class PrefetchTests: XCTestCase {
     }
 
     func testTakesAFoldersPagesInOrderAndSkipsWhatIsSavedOrTooBig() {
-        let items = [item("sheet", day: 3, pages: [("a", 10), ("b", 500), ("c", 10), ("d", 10)])]
+        let items = [item("folder", day: 3, pages: [("a", 10), ("b", 500), ("c", 10), ("d", 10)])]
         let plan = PrefetchPlanner.plan(
             items: items, isNew: { _ in true }, isSaved: { $0.id == "c" }, limit: 100, used: 0)
         XCTAssertEqual(plan.map(\.id), ["a", "d"])
@@ -40,10 +40,10 @@ final class PrefetchTests: XCTestCase {
 
     func testModelPrefetchTakesRestFilesOnlyNewestFirstAndSkipsBigOnes() {
         let items = [modelItem("old", day: 1, bytes: [10]), modelItem("new", day: 3, bytes: [20, 30_000_000]),
-                     TestItems.item("sheet")]
+                     TestItems.item("shot")]
         let plan = PrefetchPlanner.planModels(items: items, isNew: { _ in true }, isSaved: { _ in false },
                                               limit: 1_000_000_000, used: 0)
-        XCTAssertEqual(plan.map(\.path), ["m/new-0.usdz", "m/old-0.usdz"], "no motions, nothing over 25 MB, no sheets")
+        XCTAssertEqual(plan.map(\.path), ["m/new-0.usdz", "m/old-0.usdz"], "no motions, nothing over 25 MB, no shots")
     }
 
     func testModelPrefetchSkipsSavedAndStopsAtTheLimit() {

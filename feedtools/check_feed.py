@@ -146,7 +146,8 @@ def main(argv=None):
     sheets = sum(1 for i in items if i["kind"] == "sheet")
     pages = sum(len(i["pages"]) + len(i.get("stills") or []) for i in items)
     previous = sum(len(p.get("previous") or []) for i in items for p in i["pages"] + (i.get("stills") or []))
-    print(f"info {sheets} sheets, {len(items) - sheets} shots, {pages} pages, {previous} previous renders")
+    print(f"info {sheets} sheets (not shown by the app), {len(items) - sheets} shots, {pages} pages, "
+          f"{previous} previous renders")
     if doc["version"] == 3:
         files = [m for i in models for m in i["models"]]
         motions = sum(len(m.get("motions") or []) for m in files)

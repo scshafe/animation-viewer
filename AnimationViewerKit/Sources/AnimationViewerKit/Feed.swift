@@ -9,10 +9,10 @@ public enum FeedError: Error, Equatable, Sendable {
     case malformed
 }
 
-/// The kinds of item the feed lists. Unknown kinds are skipped. `model` is
-/// version 3 (docs/design-3d.md part 7); a version 2 feed has none.
+/// The kinds of item the feed lists. Unknown kinds are skipped: the picture
+/// sheets a feed may still carry are not shown (owner's decision, issue #29).
+/// `model` is version 3 (docs/design-3d.md part 7); a version 2 feed has none.
 public enum ItemKind: String, Codable, Hashable, Sendable {
-    case sheet
     case shot
     case model
 }
@@ -218,7 +218,7 @@ public struct FeedRevision: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// One picture of a sheet, one clip of a shot, or one still of a shot.
+/// One clip of a shot.
 public struct FeedPage: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String
     public var title: String
@@ -276,7 +276,7 @@ public struct FeedPage: Codable, Equatable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// One sheet, shot or model item, as the grid shows it: a cover, and what is
+/// One shot or model item, as the grid shows it: a cover, and what is
 /// inside. A model item with several models is a set.
 public struct FeedItem: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String
@@ -289,11 +289,9 @@ public struct FeedItem: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var revision: Int
     /// The cover. Only a model item can lack one (no poster yet).
     public var thumb: FeedThumb?
-    /// A sheet's pictures; a shot's clips (the first is the shot, the rest
-    /// variants); a model item's optional companion pictures or clip.
+    /// A shot's clips (the first is the shot, the rest variants). A model
+    /// item has none: companion pictures are not shown.
     public var pages: [FeedPage]
-    /// A shot's still frames.
-    public var stills: [FeedPage]
     /// A model item's models (several: a set). Empty: "no model yet".
     public var models: [FeedModel]
     /// A model item's sidecar for the whole folder.
@@ -301,7 +299,7 @@ public struct FeedItem: Codable, Equatable, Hashable, Identifiable, Sendable {
 
     public init(
         id: String, kind: ItemKind, title: String, subject: String? = nil, tags: [String] = [],
-        created: Date, revision: Int, thumb: FeedThumb?, pages: [FeedPage], stills: [FeedPage] = [],
+        created: Date, revision: Int, thumb: FeedThumb?, pages: [FeedPage],
         models: [FeedModel] = [], look: FeedModelFile? = nil
     ) {
         self.id = id
@@ -313,13 +311,12 @@ public struct FeedItem: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.revision = revision
         self.thumb = thumb
         self.pages = pages
-        self.stills = stills
         self.models = models
         self.look = look
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, title, subject, tags, created, revision, thumb, pages, stills, models, look
+        case id, kind, title, subject, tags, created, revision, thumb, pages, models, look
     }
 
     public init(from decoder: Decoder) throws {
@@ -333,19 +330,14 @@ public struct FeedItem: Codable, Equatable, Hashable, Identifiable, Sendable {
         revision = try c.decode(Int.self, forKey: .revision)
         if kind == .model {
             thumb = try c.decodeIfPresent(FeedThumb.self, forKey: .thumb)
-            pages = try c.decodeIfPresent([FeedPage].self, forKey: .pages) ?? []
+            pages = []
         } else {
             thumb = try c.decode(FeedThumb.self, forKey: .thumb)
             pages = try c.decode([FeedPage].self, forKey: .pages)
         }
-        stills = try c.decodeIfPresent([FeedPage].self, forKey: .stills) ?? []
         models = try c.decodeIfPresent([FeedModel].self, forKey: .models) ?? []
         look = try c.decodeIfPresent(FeedModelFile.self, forKey: .look)
     }
-
-    /// True for a model item the library has published no model for yet:
-    /// the app shows its poster and says so.
-    public var isNoModelYet: Bool { kind == .model && models.isEmpty }
 
     /// At least one model to turn.
     public var hasModel: Bool { !models.isEmpty }
@@ -356,17 +348,14 @@ public struct FeedItem: Codable, Equatable, Hashable, Identifiable, Sendable {
     /// The sidecar that applies to one of this item's models: its own, else the item's.
     public func look(for model: FeedModel) -> FeedModelFile? { model.look ?? look }
 
-    /// Every page and still: what a "keep on this phone" covers.
-    public var allPages: [FeedPage] { pages + stills }
-
-    /// Whether the grid should go straight to the viewer: one page, nothing else.
-    public var isSinglePage: Bool { kind != .model && pages.count == 1 && stills.isEmpty }
+    /// Whether the grid should go straight to the player: a shot with one clip.
+    public var isSinglePage: Bool { kind == .shot && pages.count == 1 }
 }
 
 /// The feed's `index.json`.
 public struct FeedIndex: Equatable, Sendable {
-    /// The versions of the contract this app reads: 2 (sheets and shots) and
-    /// 3 (the same plus models).
+    /// The versions of the contract this app reads: 2 (shots; the sheets it may carry
+    /// are skipped) and 3 (the same plus models).
     public static let supportedVersions = [2, 3]
     /// The newest one.
     public static let supportedVersion = 3
@@ -395,7 +384,9 @@ public struct FeedIndex: Equatable, Sendable {
                 let version = decoder.userInfo[FeedIndex.versionKey] as? Int ?? 3
                 // models are version 3; in a version 2 feed the kind is unknown
                 if let known = ItemKind(rawValue: kind), known != .model || version >= 3 {
-                    item = try FeedItem(from: decoder)
+                    let decoded = try FeedItem(from: decoder)
+                    // a model item with no model yet has nothing to turn: not shown
+                    if decoded.kind != .model || decoded.hasModel { item = decoded }
                 }
             }
         }

@@ -128,7 +128,7 @@ final class AppModel {
 
     /// Whether anything of the item is on this phone to open without the feed.
     func hasAnyFile(_ item: FeedItem) -> Bool {
-        item.allPages.contains(where: hasFile) || item.models.contains { hasFile($0.file) }
+        item.pages.contains(where: hasFile) || item.models.contains { hasFile($0.file) }
     }
 
     // MARK: Pinning and prefetching
@@ -138,7 +138,7 @@ final class AppModel {
     func isPinned(_ file: FeedModelFile) -> Bool { pinnedKeys.contains(file.cacheKey) }
 
     func isPinnedAny(_ item: FeedItem) -> Bool {
-        item.allPages.contains(where: isPinned) || item.models.contains { isPinned($0.file) }
+        item.pages.contains(where: isPinned) || item.models.contains { isPinned($0.file) }
     }
 
     /// The model files a "keep on this phone" covers: every model's rest file,
@@ -168,7 +168,7 @@ final class AppModel {
         updateSaved()
     }
 
-    func isPinnedAll(_ item: FeedItem) -> Bool { !item.allPages.isEmpty && item.allPages.allSatisfy(isPinned) }
+    func isPinnedAll(_ item: FeedItem) -> Bool { !item.pages.isEmpty && item.pages.allSatisfy(isPinned) }
 
     /// Pins the page's file (fetching it first if need be), or unpins it back
     /// into the ordinary cache.
@@ -177,12 +177,12 @@ final class AppModel {
         updateSaved()
     }
 
-    /// Pins every page and still of an item, or unpins them all if all are pinned.
+    /// Pins every clip of an item, or unpins them all if all are pinned.
     func togglePinAll(_ item: FeedItem) async {
         if isPinnedAll(item) {
-            for page in item.allPages { unpin(page) }
+            for page in item.pages { unpin(page) }
         } else {
-            for page in item.allPages where !isPinned(page) { await pin(page) }
+            for page in item.pages where !isPinned(page) { await pin(page) }
         }
         updateSaved()
     }
@@ -268,8 +268,6 @@ final class AppModel {
     func isNew(_ item: FeedItem) -> Bool { seen.isNew(item) }
 
     func newCount(_ kind: ItemKind) -> Int { seen.newCount(in: items, kind: kind) }
-
-    func newCount(_ kinds: Set<ItemKind>) -> Int { seen.newCount(in: items, kinds: kinds) }
 
     func markSeen(_ item: FeedItem) {
         if seen.markSeen(item) { seenStore.save(seen) }

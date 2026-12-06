@@ -237,6 +237,32 @@ class PlaceholderFeed(unittest.TestCase):
         self.assertEqual(index["version"], 2)
         self.assertEqual({i["kind"] for i in index["items"]}, {"sheet", "shot"})
 
+    def test_no_sheets_leaves_catalogue_out_of_the_index_and_thumbs(self):
+        out = self.tmp / "nosheets"
+        make_placeholder_feed.make(out)
+        index = feedlib.build_index(out, sheets=False)
+        feedlib.write_index(out, index)
+        self.assertEqual({i["kind"] for i in index["items"]}, {"shot", "model"})
+        self.assertEqual(feedlib.validate_index(index), [])
+        used = set()
+
+        def walk(node):
+            if isinstance(node, dict):
+                if isinstance(node.get("thumb"), dict):
+                    used.add(node["thumb"]["path"])
+                for value in node.values():
+                    walk(value)
+            elif isinstance(node, list):
+                for value in node:
+                    walk(value)
+
+        walk(index["items"])
+        on_disk = {p.relative_to(out).as_posix() for p in (out / "thumbs").glob("*.jpg")}
+        self.assertEqual(on_disk, used, "no thumbnail is left over from a sheet")
+        rc, text = run_check(out)
+        self.assertEqual(rc, 0, text)
+        self.assertIn("info 0 sheets", text)
+
     def test_a_model_re_exported_in_place_is_new(self):
         out = self.tmp / "reexport"
         make_placeholder_feed.make(out)
