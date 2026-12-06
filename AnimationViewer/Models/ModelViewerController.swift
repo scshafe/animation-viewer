@@ -100,8 +100,15 @@ final class ModelViewerController: NSObject, PlaybackControlling {
     // MARK: Loading
 
     /// Loads the USDZ at `url`. `sidecar` is the `look.json` bytes, if any.
+    /// `keepCamera` carries the camera (angles, distance, orbit target) over to a
+    /// motion of the same model; `autoplay` starts the motion; `loops` sets the loop switch.
     func load(modelAt url: URL, sidecar: Data?, source: String, view start: ModelView?,
-              frameRate: Double? = nil) {
+              frameRate: Double? = nil, keepCamera: Bool = false, autoplay: Bool = false,
+              loops: Bool? = nil) {
+        var kept: (transform: SCNMatrix4, target: SCNVector3)?
+        if keepCamera, isLoaded, let node = view?.pointOfView?.presentation, let target = view?.defaultCameraController.target {
+            kept = (node.transform, target)
+        }
         let loaded: SCNScene
         do {
             loaded = try SCNScene(url: url, options: nil)
@@ -131,6 +138,12 @@ final class ModelViewerController: NSObject, PlaybackControlling {
         status = "Loaded."
         isLoaded = true
         bind()
+        if let kept, let view {
+            cameraNode.transform = kept.transform
+            view.defaultCameraController.target = kept.target
+        }
+        if let loops { clock.loop = loops }
+        if autoplay, hasMotion { clock.seek(to: 0); clock.setPlaying(true) }
     }
 
     private func inspect(_ scene: SCNScene, frameRate: Double?, into lines: inout [String]) {
