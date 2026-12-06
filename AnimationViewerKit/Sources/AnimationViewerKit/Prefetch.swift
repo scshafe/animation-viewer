@@ -23,4 +23,28 @@ public enum PrefetchPlanner {
         }
         return chosen
     }
+
+    /// The rest-pose model files of new items worth fetching ahead of time:
+    /// newest first, never a motion (those wait until chosen), never a file
+    /// over `maxFileBytes` (default 25 MB), skipping what is saved, within
+    /// what is left of `limit`.
+    public static func planModels(
+        items: [FeedItem], isNew: (FeedItem) -> Bool, isSaved: (FeedModelFile) -> Bool,
+        limit: Int64, used: Int64, maxFileBytes: Int64 = 25_000_000, maxFiles: Int = 100
+    ) -> [FeedModelFile] {
+        var budget = limit - used
+        guard budget > 0 else { return [] }
+        let fresh = items.filter { $0.kind == .model && isNew($0) }.sorted {
+            $0.created != $1.created ? $0.created > $1.created : $0.id < $1.id
+        }
+        var chosen: [FeedModelFile] = []
+        for item in fresh {
+            for entry in item.models where chosen.count < maxFiles && !isSaved(entry.file)
+                && entry.file.bytes <= maxFileBytes && entry.file.bytes <= budget {
+                chosen.append(entry.file)
+                budget -= entry.file.bytes
+            }
+        }
+        return chosen
+    }
 }

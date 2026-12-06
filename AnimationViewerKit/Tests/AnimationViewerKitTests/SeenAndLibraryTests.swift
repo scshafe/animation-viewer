@@ -99,4 +99,20 @@ final class SeenAndLibraryTests: XCTestCase {
         let items = [item("a", subject: "Alpha", day: 1), item("u", day: 9), item("b", subject: "Beta", day: 5)]
         XCTAssertEqual(Library.sections(items, kind: .sheet).map(\.title), ["Beta", "Alpha", "Ungrouped"])
     }
+
+    func testTheModelsHomeListsModelItemsAndSheetsAndCanShowOnlyThoseWithAModel() {
+        let withModel = FeedItem(id: "m", kind: .model, title: "m", created: Date(timeIntervalSince1970: 200_000), revision: 1,
+                                 thumb: nil, pages: [], models: [FeedModel(id: "x", title: "x", file: FeedModelFile(path: "a.usdz", type: "t", bytes: 1))])
+        let empty = FeedItem(id: "e", kind: .model, title: "e", created: Date(timeIntervalSince1970: 100_000), revision: 1,
+                             thumb: nil, pages: [])
+        let items = [withModel, empty, TestItems.item("sheet", .sheet), TestItems.item("shot", .shot)]
+        let all = Library.sections(items, kinds: [.model, .sheet]).flatMap(\.items).map(\.id).sorted()
+        XCTAssertEqual(all, ["e", "m", "sheet"])
+        var query = LibraryQuery()
+        query.onlyWithModel = true
+        XCTAssertTrue(query.isFiltering)
+        XCTAssertEqual(Library.sections(items, kinds: [.model, .sheet], query: query).flatMap(\.items).map(\.id), ["m"])
+        XCTAssertEqual(Library.sections(items, kinds: [.model, .sheet], query: LibraryQuery(search: "x")).flatMap(\.items).map(\.id), ["m"],
+                       "a model's title is searched")
+    }
 }

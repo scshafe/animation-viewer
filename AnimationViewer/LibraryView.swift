@@ -1,35 +1,40 @@
 import AnimationViewerKit
 import SwiftUI
 
-/// Sheets and shots: two tabs of the same grid (design section 4).
+/// Models are home (docs/design-3d.md part 1.1): the grid of models and sets,
+/// with sheets that have no model yet as poster tiles. Finished shots stay
+/// video, in the second tab.
 struct LibraryView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         TabView {
-            Tab("Sheets", systemImage: "photo.on.rectangle") { LibraryTab(kind: .sheet) }
-                .badge(model.newCount(.sheet))
-            Tab("Shots", systemImage: "film") { LibraryTab(kind: .shot) }
+            Tab("Models", systemImage: "cube") { LibraryTab(kinds: [.model, .sheet]) }
+                .badge(model.newCount([.model, .sheet]))
+            Tab("Shots", systemImage: "film") { LibraryTab(kinds: [.shot]) }
                 .badge(model.newCount(.shot))
         }
     }
 }
 
-/// One kind of item, grouped by subject, with the feed's state above it.
+/// The items of some kinds, grouped by subject, with the feed's state above it.
 struct LibraryTab: View {
     @Environment(AppModel.self) private var model
-    let kind: ItemKind
+    let kinds: Set<ItemKind>
     @State private var showingSettings = false
     @State private var viewing: ViewerStart?
     @State private var opened: FeedItem?
+    @State private var turning: FeedItem?
+    @State private var poster: FeedItem?
     @State private var query = LibraryQuery()
 
     private let columns = [GridItem(.adaptive(minimum: 110), spacing: 8)]
-    private var noun: String { kind == .sheet ? "sheets" : "shots" }
+    private var modelsHome: Bool { kinds.contains(.model) }
+    private var noun: String { modelsHome ? "models" : "shots" }
 
     var body: some View {
         NavigationStack {
-            let sections = Library.sections(model.items, kind: kind, query: query, isNew: model.isNew)
+            let sections = Library.sections(model.items, kinds: kinds, query: query, isNew: model.isNew)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16, pinnedViews: []) {
                     ForEach(sections) { section in
@@ -37,12 +42,7 @@ struct LibraryTab: View {
                         LazyVGrid(columns: columns, spacing: 8) {
                             ForEach(section.items) { item in
                                 Button { open(item) } label: {
-                                    ThumbnailView(
-                                        thumb: item.thumb ?? FeedThumb(path: "", width: 1, height: 1), isNew: model.isNew(item),
-                                        pinned: model.isPinnedAny(item),
-                                        duration: item.kind == .shot ? item.pages.first?.clip?.duration : nil,
-                                        pageCount: item.allPages.count,
-                                        unavailable: model.offline && !model.hasAnyFile(item))
+                                    ItemTile(item: item)
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel(item.title)
@@ -59,7 +59,7 @@ struct LibraryTab: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 if let banner = model.banner { BannerView(text: banner) }
             }
-            .navigationTitle(kind == .sheet ? "Sheets" : "Shots")
+            .navigationTitle(modelsHome ? "Models" : "Shots")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { filterMenu }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -68,6 +68,8 @@ struct LibraryTab: View {
             }
             .sheet(isPresented: $showingSettings) { SettingsView() }
             .navigationDestination(item: $opened) { ItemPagesView(item: $0) }
+            .fullScreenCover(item: $turning) { ModelSetView(item: $0) }
+            .sheet(item: $poster) { PosterView(item: $0) }
             .fullScreenCover(item: $viewing) { start in
                 if start.video {
                     ShotViewerView(pages: start.pages, startID: start.id)
@@ -80,6 +82,18 @@ struct LibraryTab: View {
 
     /// A single picture or clip opens at once; a folder opens its pages.
     private func open(_ item: FeedItem) {
+        if item.kind == .model {
+            if item.hasModel {
+                turning = item
+            } else if item.pages.isEmpty {
+                model.markSeen(item)
+                poster = item
+            } else {
+                model.markSeen(item)
+                opened = item
+            }
+            return
+        }
         model.markSeen(item)
         if item.isSinglePage {
             viewing = ViewerStart(pages: item.pages, id: item.pages[0].id, video: item.kind == .shot)
@@ -105,7 +119,8 @@ struct LibraryTab: View {
                 ForEach(Grouping.allCases) { Text($0.title).tag($0) }
             }
             Toggle("New only", isOn: $query.onlyNew)
-            let tags = Library.tags(model.items, kind: kind)
+            if modelsHome { Toggle("Has a model", isOn: $query.onlyWithModel) }
+            let tags = Library.tags(model.items, kinds: kinds)
             if !tags.isEmpty {
                 Picker("Tag", selection: $query.tag) {
                     Text("All tags").tag(String?.none)
@@ -129,7 +144,7 @@ struct LibraryTab: View {
             ContentUnavailableView("Nothing matches", systemImage: "line.3.horizontal.decrease.circle",
                                    description: Text("Change the search or the filter."))
         } else {
-            ContentUnavailableView("No \(noun)", systemImage: "photo.on.rectangle",
+            ContentUnavailableView("No \(noun)", systemImage: modelsHome ? "cube" : "film",
                                    description: Text("The feed lists no \(noun) yet."))
         }
     }
@@ -142,7 +157,7 @@ struct ViewerStart: Identifiable {
     let video: Bool
 }
 
-/// What is inside a sheet or a shot: its pages (a shot's clips and stills).
+/// What is inside a sheet, a shot or a model's companions: its pages (a shot's clips and stills).
 struct ItemPagesView: View {
     @Environment(AppModel.self) private var model
     let item: FeedItem
@@ -153,7 +168,12 @@ struct ItemPagesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                section(item.kind == .shot ? "Clips" : nil, item.pages, video: item.kind == .shot)
+                if item.kind == .model {
+                    section("Video", item.pages.filter { $0.clip != nil }, video: true)
+                    section("Pictures", item.pages.filter { $0.clip == nil }, video: false)
+                } else {
+                    section(item.kind == .shot ? "Clips" : nil, item.pages, video: item.kind == .shot)
+                }
                 if !item.stills.isEmpty { section("Frames", item.stills, video: false) }
             }
             .padding(.vertical)
@@ -178,7 +198,11 @@ struct ItemPagesView: View {
         }
     }
 
-    private func section(_ title: String?, _ pages: [FeedPage], video: Bool) -> some View {
+    @ViewBuilder private func section(_ title: String?, _ pages: [FeedPage], video: Bool) -> some View {
+        if !pages.isEmpty { sectionBody(title, pages, video: video) }
+    }
+
+    private func sectionBody(_ title: String?, _ pages: [FeedPage], video: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if let title { Text(title).font(.headline).padding(.horizontal) }
             LazyVGrid(columns: columns, spacing: 12) {
@@ -285,5 +309,140 @@ struct ThumbnailView: View {
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(.regularMaterial, in: Capsule())
             .padding(4)
+    }
+}
+
+/// A grid tile: the poster (or a flat tile with the title when there is none),
+/// the shared marks, and "No model yet" on what is only a picture so far.
+struct ItemTile: View {
+    @Environment(AppModel.self) private var model
+    let item: FeedItem
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Group {
+                if let thumb = item.thumb {
+                    ThumbnailView(
+                        thumb: thumb, isNew: model.isNew(item), pinned: model.isPinnedAny(item),
+                        duration: item.kind == .shot ? item.pages.first?.clip?.duration : nil,
+                        pageCount: item.kind == .model ? item.models.count : item.allPages.count,
+                        unavailable: model.offline && !model.hasAnyFile(item))
+                } else {
+                    flat
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if item.kind == .sheet || item.isNoModelYet {
+                    Text("No model yet").font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(.regularMaterial, in: Capsule()).padding(4)
+                }
+            }
+            if item.kind == .model {
+                Text(item.title).font(.caption).lineLimit(1)
+            }
+        }
+    }
+
+    private var flat: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 6).fill(.quaternary)
+            Image(systemName: "cube").font(.largeTitle).foregroundStyle(.secondary)
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .overlay(alignment: .topTrailing) {
+            if model.isNew(item) {
+                Circle().fill(.tint).frame(width: 12, height: 12).padding(6).accessibilityLabel("New")
+            }
+        }
+    }
+}
+
+/// An item the library has no model for yet: its poster, large, and the plain words.
+struct PosterView: View {
+    @Environment(AppModel.self) private var model
+    let item: FeedItem
+    @State private var image: UIImage?
+
+    var body: some View {
+        VStack(spacing: 16) {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 8))
+            } else {
+                Image(systemName: "cube").font(.system(size: 64)).foregroundStyle(.secondary)
+            }
+            Text(item.title).font(.title3.weight(.semibold))
+            Text("No model yet").foregroundStyle(.secondary)
+        }
+        .padding()
+        .presentationDetents([.medium, .large])
+        .task {
+            guard let thumb = item.thumb, let base = model.base,
+                  let data = try? await model.assets.thumbnail(base: base, path: thumb.path) else { return }
+            image = UIImage(data: data)
+        }
+    }
+}
+
+/// A model, or a set of them to swipe between. The camera angle carries over
+/// from one to the next; the pin keeps the models (and fetched motions) on the phone.
+struct ModelSetView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let item: FeedItem
+    @State private var selection: String
+    @State private var camera = SetCamera()
+    @State private var companions = false
+
+    init(item: FeedItem) {
+        self.item = item
+        _selection = State(initialValue: item.models.first?.id ?? "")
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if item.isSet {
+                    TabView(selection: $selection) {
+                        ForEach(item.models) { entry in
+                            ModelViewerView(source: .feed(item: item, model: entry), camera: camera,
+                                            isCurrent: selection == entry.id)
+                                .tag(entry.id)
+                        }
+                    }
+                    .tabViewStyle(.page(indexDisplayMode: .always))
+                } else if let only = item.models.first {
+                    ModelViewerView(source: .feed(item: item, model: only), camera: camera)
+                }
+            }
+            .navigationTitle(item.isSet ? currentTitle : item.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button(model.isModelPinned(item) ? "Don't keep on this phone" : "Keep on this phone",
+                               systemImage: model.isModelPinned(item) ? "pin.slash" : "pin") {
+                            Task { await model.toggleModelPin(item) }
+                        }
+                        if item.models.contains(where: { !$0.motions.isEmpty }) {
+                            Button("Keep with all motions", systemImage: "pin") {
+                                Task { await model.toggleModelPin(item, allMotions: true) }
+                            }
+                        }
+                        if !item.pages.isEmpty {
+                            Button("Pictures and video", systemImage: "photo.on.rectangle") { companions = true }
+                        }
+                    } label: {
+                        Label("More", systemImage: model.isPinnedAny(item) ? "pin.fill" : "ellipsis.circle")
+                    }
+                }
+            }
+            .navigationDestination(isPresented: $companions) { ItemPagesView(item: item) }
+        }
+    }
+
+    private var currentTitle: String {
+        item.models.first { $0.id == selection }?.title ?? item.title
     }
 }
