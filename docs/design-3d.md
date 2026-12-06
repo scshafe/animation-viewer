@@ -1,14 +1,13 @@
 # animation-viewer: 3D models (design)
 
-Status: **proposed, not accepted** (issues #16 and #20). No app code goes on
-`main` until the owner accepts it; after that the work is planned milestones on
-`main` (Part 10), not a throwaway. Revised twice: for the library's findings
-(Part 9), and for the owner's direction that **the app becomes the 3D viewer**
-(issue #20; Parts 1 and 7 are rewritten, Parts 11 and 10 are new or changed).
-The prototype of the first milestone is on the branch `proto-3d`; its code is
-the starting point of the viewer, not something to merge as it stands. It extends
-[design.md](design.md) (the cache, the player, the v2 feed) and changes what
-is built only as Part 1 says.
+Status: **accepted** (issues #16 and #20), and built on `main` as the
+milestones in Part 10. The owner's answer to decision 1 is A: 3D for objects,
+video for finished shots. Built so far: milestones 1 to 6 (contract and tools,
+the viewer, the Models home, motions, Compare, the Shots tab as the second
+tab); none of it has run on a phone yet, so Part 9's open questions are still
+open and milestone 7 (polish) waits on what real models show. The prototype of
+milestone 0 stays on the branch `proto-3d` and is not merged. This document
+extends [design.md](design.md) (the cache, the player, the v2 feed).
 
 The owner's request: turn a character with a finger and see it from every
 side, still looking like the library's flat-colour, dark-outline cartoon style,
@@ -362,7 +361,9 @@ SceneKit shows the blend shapes (the prototype answers).
 
 ## 10. Milestones
 
-Planned work on `main`, each its own PR, once the owner accepts this design.
+Done on `main`, each its own PR (1: #22 and #23, 2: #24, 3: #25, 4: #26,
+5: #27; 6 needed no code beyond 3: the Shots tab is second and a model item's
+`pages` open from its menu).
 "Check" is what needs the owner on the phone. Milestone 0 is done, on `proto-3d`:
 the prototype (Settings, "3D prototype") with the switches for the outline and
 shading routes; it is waiting for the owner's report from the phone, which can
